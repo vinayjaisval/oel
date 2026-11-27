@@ -88,12 +88,6 @@
                     "permission": "leads_dashboard.view"
                 },
                 {
-                    "url": "/admin/add-leads",
-                    "name": "Add Leads",
-                    "slug": "admin-add-leads",
-                    "permission": "add_leads.view"
-                },
-                {
                     "url": "/admin/leads-lists",
                     "name": "Leads List",
                     "slug": "admin-leads-lists",
@@ -104,12 +98,6 @@
                     "name": "Bulk Upload",
                     "slug": "admin-bulk-upload",
                     "permission": "bulk_upload.view"
-                },
-                {
-                    "url": "/admin/pending-lead",
-                    "name": "Pending Lead",
-                    "slug": "admin-pending-lead",
-                    "permission": "pending_lead.view"
                 }
             ]
         },

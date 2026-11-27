@@ -212,8 +212,10 @@ Route::get('check-eligibility', [FrontendController::class, 'check_eligibility']
             Route::get('assigned-leads-filter', [LeadsManageCotroller::class, 'assigned_leads'])->name('assigned-leads-filter');
             Route::get('missed-leads', [LeadsManageCotroller::class, 'missed_leads_data'])->name('missed-leads');
 
-            Route::get('pending-lead', [LeadsManageCotroller::class, 'pending_leads'])->name('pending-leads');
-            Route::get('pending-leads-filter', [LeadsManageCotroller::class, 'pending_leads'])->name('pending-leads-filter');
+            // Pending is now a chip on the list (assigned_to IS NULL — same definition
+            // pending_leads() always used); these old URLs redirect there permanently.
+            Route::get('pending-lead', fn () => redirect()->route('leads-filter', ['chip' => 'pending'], 301))->name('pending-leads');
+            Route::get('pending-leads-filter', fn () => redirect()->route('leads-filter', ['chip' => 'pending'], 301))->name('pending-leads-filter');
             Route::get('/total-applied-program', [ProgramController::class, 'total_applied_program'])->name('total-applied-program');
 
             Route::any('excel-sheet-export', [LeadsManageCotroller::class, 'lead_list_export'])->name('lead_list_export');

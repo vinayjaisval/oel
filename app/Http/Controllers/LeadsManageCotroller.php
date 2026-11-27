@@ -400,6 +400,14 @@ class LeadsManageCotroller extends Controller
         // (StudentByAgent::scopeVisibleTo() — single definition shared with the dashboard and fetch_leads()).
         $lead_list = StudentByAgent::visibleTo($user)->orderBy('id', 'desc');
 
+        // "Pending" chip — same definition pending_leads() always used (assigned_to IS
+        // NULL). Full chip set (Upcoming/Missed/Profile created/etc.) lands with the
+        // list redesign; this one is wired early so the pending-lead redirect doesn't
+        // regress the filter it used to apply.
+        if ($request->chip === 'pending') {
+            $lead_list->whereNull('assigned_to');
+        }
+
         // Apply filters from the request
         if ($request->name) {
             $lead_list->where('name', 'LIKE', '%' . $request->name . '%');
