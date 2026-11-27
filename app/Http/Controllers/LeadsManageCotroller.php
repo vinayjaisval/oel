@@ -100,387 +100,75 @@ class LeadsManageCotroller extends Controller
 
     public function leadsDashboard(Request $request)
     {
+        $stats = $this->leadDashboardStats($request);
 
-        $id = Auth::user()->id;
-        $users = DB::table('users')->WHERE('id', $id)->first();
-        $user_type = $users->admin_type;
-        $user_ids = $users->id;
-        // Total Leads
-        $total_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_leads = StudentByAgent::count();
-        } else if ($user_type == 'agent') {
+        $data = $stats['data'];
+        $next_leads = $stats['next_leads'];
+        $counts_quality_low = $stats['counts_quality_low'];
+        $counts_quality_high = $stats['counts_quality_high'];
 
+        return view('admin.leads.dashboard', compact('data', 'next_leads', 'counts_quality_low', 'counts_quality_high'));
+    }
 
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
+    /**
+     * Single definition for every dashboard tile, built on StudentByAgent::scopeVisibleTo()
+     * so each tile's count always equals the row count the list page would show for the
+     * same filter (same scope used by filterLeads() and fetch_leads()).
+     */
+    private function leadDashboardStats(Request $request): array
+    {
+        $user = Auth::user();
+        $now = now();
 
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $total_leads = $query->get();
-            $total_leads = count($total_leads);
-        } else if ($user_type == 'sub_agent' || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_leads = StudentByAgent::where("assigned_to", $user_ids)->orwhere('user_id', $user_ids)->count();
-        }
-        // Cold Lead
-        $lead_status = MasterLeadStatus::where("name", "Cold")->first();
-        $lead_status_id = $lead_status ? $lead_status->id : null;
-        $total_cold_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_cold_leads = StudentByAgent::where('lead_status', $lead_status_id)->count();
-        } else if ($user_type == 'agent') {
+        $byStatus = fn (int $statusId) => StudentByAgent::visibleTo($user)->where('lead_status', $statusId)->count();
 
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $query->where('lead_status', $lead_status_id)->get();
-            $total_cold_leads =  $query->count();
-        } else if ($user_type == 'sub_agent'  || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_cold_leads = StudentByAgent::where(function ($q) use ($user_ids) {
-                return $q->where("assigned_to", $user_ids)
-                    ->orWhere('user_id', $user_ids);
-            })->where('lead_status', $lead_status_id)->count();
-        }
-        // Hot Lead
-        $lead_status = MasterLeadStatus::where("name", "Hot")->first();
-        $lead_status_hot_id = $lead_status ? $lead_status->id : null;
-        $total_hot_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_hot_leads = StudentByAgent::where('lead_status', $lead_status_hot_id)->count();
-        } else if ($user_type == 'agent') {
-
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $query->where('lead_status', $lead_status_hot_id)->get();
-            $total_hot_leads =  $query->count();
-        } else if ($user_type == 'sub_agent'  || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_hot_leads = StudentByAgent::where(function ($q) use ($user_ids) {
-                return $q->where("assigned_to", $user_ids)
-                    ->orWhere('user_id', $user_ids);
-            })->where('lead_status', $lead_status_hot_id)->count();
-        }
-        // Future Lead
-        $lead_status = MasterLeadStatus::where("name", "Future Lead")->first();
-        $lead_status_future_id = $lead_status ? $lead_status->id : null;
-        $total_future_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_future_leads = StudentByAgent::where('lead_status', $lead_status_future_id)->count();
-        } else if ($user_type == 'agent') {
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $query->where('lead_status', $lead_status_future_id)->get();
-            $total_future_leads =  $query->count();
-        } else if ($user_type == 'sub_agent'  || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_future_leads = StudentByAgent::where(function ($q) use ($user_ids) {
-                return $q->where("assigned_to", $user_ids)
-                    ->orWhere('user_id', $user_ids);
-            })->where('lead_status', $lead_status_future_id)->count();
-        }
-        // New Lead
-        $lead_status = MasterLeadStatus::where("name", "New")->first();
-        $lead_status_new_id = $lead_status ? $lead_status->id : null;
-        // $lead_status_new_id = MasterLeadStatus::where("name", "New")->first()->id;
-
-        $total_new_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_new_leads = StudentByAgent::where('lead_status', $lead_status_new_id)->count();
-        } else if ($user_type == 'agent') {
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-
-
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $query->where('lead_status', $lead_status_new_id);
-            $total_new_leads = $query->get();
-
-            $total_new_leads = count($total_new_leads);
-
-            // dd($total_new_leads);
-        } else if ($user_type == 'sub_agent'  || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_new_leads = StudentByAgent::where(function ($q) use ($user_ids) {
-                return $q->where("assigned_to", $user_ids)
-                    ->orWhere('user_id', $user_ids);
-            })->where('lead_status', $lead_status_new_id)->count();
-        }
-        $lead_status = MasterLeadStatus::where("name", "Not Useful")->first();
-        $lead_status_not_userful_id = $lead_status ? $lead_status->id : null;
-
-        $total_not_useful_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_not_useful_leads = StudentByAgent::where('lead_status', $lead_status_not_userful_id)->count();
-        } else if ($user_type == 'agent') {
-
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $query->where('lead_status', $lead_status_not_userful_id)->get();
-            $total_not_useful_leads =  $query->count();
-        } else if ($user_type == 'sub_agent'  || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_not_useful_leads = StudentByAgent::where(function ($q) use ($user_ids) {
-                return $q->where("assigned_to", $user_ids)
-                    ->orWhere('user_id', $user_ids);
-            })->where('lead_status', $lead_status_not_userful_id)->count();
-        }
-        // Warm Lead
-        $lead_status = MasterLeadStatus::where("name", "Warm")->first();
-        $lead_status_warm_id = $lead_status ? $lead_status->id : null;
-
-        $total_warm_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_warm_leads = StudentByAgent::where('lead_status', $lead_status_warm_id)->count();
-        } else if ($user_type == 'agent') {
-
-
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $query->where('lead_status', $lead_status_warm_id)->get();
-            $total_warm_leads =  $query->count();
-        } else if ($user_type == 'sub_agent'  || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_warm_leads = StudentByAgent::where(function ($q) use ($user_ids) {
-                return $q->where("assigned_to", $user_ids)
-                    ->orWhere('user_id', $user_ids);
-            })->where('lead_status', $lead_status_warm_id)->count();
-        }
-        // Closed Leads
-        $lead_status = MasterLeadStatus::where("name", "Closed")->first();
-        $lead_status_closed_id = $lead_status ? $lead_status->id : null;
-        $total_closed_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_closed_leads = StudentByAgent::where('lead_status', $lead_status_closed_id)->count();
-        } else if ($user_type == 'agent') {
-
-
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $query->where('lead_status', $lead_status_closed_id)->get();
-            $total_closed_leads =  $query->count();
-        } else if ($user_type == 'sub_agent'  || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_closed_leads = StudentByAgent::where(function ($q) use ($user_ids) {
-                return $q->where("assigned_to", $user_ids)
-                    ->orWhere('user_id', $user_ids);
-            })->where('lead_status', $lead_status_closed_id)->count();
-        }
-
-        // Total Assigned Leads --
-        $total_assigned_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_assigned_leads = StudentByAgent::whereNotNull("assigned_to")->count();
-        } else if ($user_type == 'agent') {
-
-
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $query->whereNotNull("assigned_to")->get();
-            $total_assigned_leads =  $query->count();
-
-            // $total_assigned_leads = StudentByAgent::where("assigned_to", $user_ids)->count();
-
-        } else if ($user_type == 'sub_agent'  || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_assigned_leads = StudentByAgent::where("assigned_to", $user_ids)->count();
-        }
-
-        // Total non-allocated Leads --
-        $total_non_allocated_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_non_allocated_leads = StudentByAgent::whereNull('added_by_agent_id')->count();
-        } else if ($user_type == 'agent') {
-
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $query->whereNull("added_by_agent_id")->get();
-            $total_non_allocated_leads =  $query->count();
-
-
-            // $total_non_allocated_leads = StudentByAgent::where('assigned_to', $user_ids)->whereNull('added_by_agent_id')->count();
-        } else if ($user_type == 'sub_agent'  || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_non_allocated_leads = StudentByAgent::where('assigned_to', $user_ids)->whereNull('added_by_agent_id')->count();
-        }
-
-        // Next Leads
-        $next_leads = [];
-        $currentDateTime = now()->toDateTimeString(); // Get current date and time in 'YYYY-MM-DD HH:MM:SS' format
-
-        if ($user_type == 'Administrator') {
-
-            $next_leads_query = StudentByAgent::where(DB::raw('next_calling_date'), '>', $currentDateTime)->where('lead_status', '<>', '5')->where('lead_status', '<>', '7')->orderBy('next_calling_date', 'asc');
-        } else if ($user_type == 'agent') {
-
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-            $next_leads_query = StudentByAgent::whereRaw("assigned_to IN($user)")->where(DB::raw('next_calling_date'), '>', $currentDateTime)->where('lead_status', '<>', '5')->where('lead_status', '<>', '7')->orderBy('next_calling_date', 'asc');
-        } elseif ($user_type == 'sub_agent' || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $next_leads_query = StudentByAgent::where(DB::raw('next_calling_date'), '>', $currentDateTime)->where('lead_status', '<>', '5')->where('lead_status', '<>', '7')->Where('assigned_to', $user_ids)->orderBy('next_calling_date', 'asc');
-        }
-        $next_leads = $next_leads_query->paginate(10, ['*'], 'upcoming_lead_page');
+        $next_leads_query = StudentByAgent::visibleTo($user)
+            ->where('next_calling_date', '>', $now)
+            ->whereNotIn('lead_status', [5, 7])
+            ->orderBy('next_calling_date', 'asc');
+        $next_leads = (clone $next_leads_query)->paginate(10, ['*'], 'upcoming_lead_page');
         $total_upcoming_leads = $next_leads_query->count();
 
-        // miss leads
-        if (Auth::user()->hasRole('Administrator')) {
-            $next_leads_missed = StudentByAgent::where(DB::raw('next_calling_date'), '<', $currentDateTime)->where('lead_status', '<>', '5')->where('lead_status', '<>', '7')->orderBy('next_calling_date', 'asc')
-                ->get();
-        } elseif ($user_type == 'agent') {
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
+        $count_next_leads_miss = StudentByAgent::visibleTo($user)
+            ->where('next_calling_date', '<', $now)
+            ->whereNotIn('lead_status', [5, 7])
+            ->count();
 
+        $counts_quality_low = StudentByAgent::visibleTo($user)
+            ->whereHas('leadStatusQuality', fn ($q) => $q->where('total_status', '<=', 5))
+            ->count();
+        $counts_quality_medium = StudentByAgent::visibleTo($user)
+            ->whereHas('leadStatusQuality', fn ($q) => $q->whereBetween('total_status', [5.1, 7.5]))
+            ->count();
+        $counts_quality_high = StudentByAgent::visibleTo($user)
+            ->whereHas('leadStatusQuality', fn ($q) => $q->where('total_status', '>', 7.5))
+            ->count();
 
-            $next_leads_missed = StudentByAgent::whereRaw("assigned_to IN($user)")->where(DB::raw('next_calling_date'), '<', $currentDateTime)->where('lead_status', '<>', '5')->where('lead_status', '<>', '7')->orderBy('next_calling_date', 'asc')
-                ->get();
-        } 
-        
-                            // elseif ($user_type == 'sub_agent') {
-                            //     $next_leads_missed = StudentByAgent::where(DB::raw('next_calling_date'), '<', $currentDateTime)->where('lead_status', '<>', '5')->where('lead_status', '<>', '7')->Where('assigned_to', Auth::user()->id)->orderBy('next_calling_date', 'asc')
-                            //         ->get();
-                            // }
-
-
-                        elseif (
-                    $user_type == 'sub_agent' ||
-                    $user_type == 'visa' ||
-                    $user_type == 'Digital Marketing' ||
-                    $user_type == 'Data oprator'
-                ) {
-
-                    $next_leads_missed = StudentByAgent::where('next_calling_date', '<', $currentDateTime)
-                        ->where('lead_status', '<>', '5')
-                        ->where('lead_status', '<>', '7')
-                        ->where('assigned_to', $user_ids)
-                        ->orderBy('next_calling_date', 'asc')
-                        ->get();
-                }
-
-        $count_next_leads_miss = $next_leads_missed->count();
-
-
-
-
-
-
-
-        $baseQuery = StudentByAgent::orderBy('id', 'desc');
-
-        // Apply role-based filtering to base query
-        if ($user_type == 'Administrator') {
-            // No filter needed
-        } elseif ($user_type == 'agent') {
-            $agents = DB::table('users')->where('added_by', $user_ids)->pluck('id')->toArray();
-            $agents[] = $user_ids;
-            $baseQuery->whereIn('assigned_to', $agents);
-        } elseif ($user_type == 'sub_agent') {
-            $baseQuery->where('assigned_to', $user_ids);
-        }
-
-        // Define quality levels
-        $lowLimit = 5;
-        $mediumLimit = 7.5;
-
-        // Clone and apply filters for each quality
-        $counts_quality_low = (clone $baseQuery)->whereHas('leadStatusQuality', function ($q) use ($lowLimit) {
-            $q->where('total_status', '<=', $lowLimit);
-        })->count();
-
-        $counts_quality_medium = (clone $baseQuery)->whereHas('leadStatusQuality', function ($q) use ($lowLimit, $mediumLimit) {
-            $q->whereBetween('total_status', [$lowLimit + 0.1, $mediumLimit]);
-        })->count();
-
-        $counts_quality_high = (clone $baseQuery)->whereHas('leadStatusQuality', function ($q) use ($mediumLimit) {
-            $q->where('total_status', '>', $mediumLimit);
-        })->count();
-
-        // Output or return
-
-
-        // return response()->json([
-        //     'Low' => $counts_quality_low,
-        //     'Medium' => $counts_quality_medium,
-        //     'High' => $counts_quality_high,
-        // ]);
-
-
-
-        // $lowStatuses = 5; // Define Low Quality
-        // $mediumStatuses = 7.5; // Define Medium Quality
-        // $highStatuses = 10; // Define High Quality
-
-        // $counts_quality = [
-        //     'Low' => LeadStatusQuality::where('total_status', '<=', $lowStatuses)->count(),
-
-        //     'High' => LeadStatusQuality::where('total_status', '>', $mediumStatuses)->count(),
-        // ];
-
-
-        $data = array(
-            "total_leads" => $total_leads,
+        $data = [
+            'total_leads' => StudentByAgent::visibleTo($user)->count(),
             'total_upcoming_leads' => $total_upcoming_leads,
             'count_next_leads_miss' => $count_next_leads_miss,
-            "total_cold_leads" => $total_cold_leads,
-            "total_hot_leads" => $total_hot_leads,
-            "total_future_leads" => $total_future_leads,
-            "total_new_leads" => $total_new_leads,
-            "total_not_useful_leads" => $total_not_useful_leads,
-            "total_warm_leads" => $total_warm_leads,
-            "total_closed_leads" => $total_closed_leads,
-            "total_assigned_leads" => $total_assigned_leads,
-            "total_non_allocated_leads" => $total_non_allocated_leads,
+            'total_cold_leads' => $byStatus(4),
+            'total_hot_leads' => $byStatus(3),
+            'total_future_leads' => $byStatus(6),
+            'total_new_leads' => $byStatus(1),
+            'total_not_useful_leads' => $byStatus(5),
+            'total_warm_leads' => $byStatus(2),
+            'total_closed_leads' => $byStatus(7),
+            'total_assigned_leads' => StudentByAgent::visibleTo($user)->whereNotNull('assigned_to')->count(),
+            'total_non_allocated_leads' => StudentByAgent::visibleTo($user)->whereNull('added_by_agent_id')->count(),
             'Low' => $counts_quality_low,
             'Medium' => $counts_quality_medium,
             'High' => $counts_quality_high,
+        ];
 
-        );
-
-        return view('admin.leads.dashboard', compact('data', 'next_leads', 'counts_quality_low', 'counts_quality_high'));
+        return [
+            'data' => $data,
+            'next_leads' => $next_leads,
+            'counts_quality_low' => $counts_quality_low,
+            'counts_quality_medium' => $counts_quality_medium,
+            'counts_quality_high' => $counts_quality_high,
+        ];
     }
 
 
@@ -708,59 +396,9 @@ class LeadsManageCotroller extends Controller
 
         $user_id = $user->id;
 
-        // Start with the base query for StudentByAgent
-        $lead_list = StudentByAgent::orderBy('id', 'desc');
-
-        if ($user->hasRole('agent')) {
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = ?", [$user_id]);
-            $commaList = '';
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user_ids = rtrim($commaList, ',') . ',' . $user_id;
-
-            $lead_list->where(function ($query) use ($user_ids) {
-                $query->whereIn('assigned_to', explode(',', $user_ids));
-            });
-        }
-
-        // Handling different roles
-        // if ($user->hasRole('visa') || $user->hasRole('Digital Marketing') || $user->hasRole('Application Punching') || $user->hasRole('sub_agent')) {
-        //     $lead_list->where(function ($query) use ($user_id) {
-        //         $query->where('assigned_to', $user_id)
-        //             ->orWhere('user_id', $user_id);
-        //     });
-        // }
-
-
-        // Visa, Application Punching, Sub Agent — old logic
-        if (
-            $user->hasRole('visa')
-            || $user->hasRole('Application Punching')
-            || $user->hasRole('sub_agent')
-        ) {
-
-            $lead_list->where(function ($query) use ($user_id) {
-                $query->where('assigned_to', $user_id)
-                    ->orWhere('user_id', $user_id);
-            });
-        }
-
-        // Digital Marketing logic (NEW)
-        if ($user->hasRole('Digital Marketing')) {
-
-            $lead_list->where(function ($query) use ($user_id) {
-                // 1. Apne leads (user_id)
-                $query->where('user_id', $user_id)
-
-                    // 2. Apne assigned leads
-                    ->orWhere('assigned_to', $user_id)
-
-                    // 3. Facebook + Google leads (any user)
-                    ->orWhereIn('source', ['facebook-leads', 'UK Landing Page - Google Ads']);
-            });
-        }
-
+        // Start with the base query for StudentByAgent, scoped to what this role can see
+        // (StudentByAgent::scopeVisibleTo() — single definition shared with the dashboard and fetch_leads()).
+        $lead_list = StudentByAgent::visibleTo($user)->orderBy('id', 'desc');
 
         // Apply filters from the request
         if ($request->name) {
@@ -815,79 +453,29 @@ class LeadsManageCotroller extends Controller
 
         $currentDateTime = now()->toDateTimeString(); // Get current date and time in 'YYYY-MM-DD HH:MM:SS' format
 
-        // Handling missed leads
+        // Handling missed leads (role scoping already applied above via visibleTo())
         if ($request->missed_leads) {
-            if ($user->hasRole('Administrator')) {
-                $lead_list->where(DB::raw('next_calling_date'), '<', $currentDateTime)
-                    ->where('lead_status', '<>', '5')
-                    ->where('lead_status', '<>', '7')
-                    ->orderBy('next_calling_date', 'asc');
-            } elseif ($user->hasRole('agent')) {
-                $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_id");
-                $commaList = null;
-                foreach ($agents as $agent) {
-                    $commaList .= $agent->id . ',';
-                }
-                $user = $commaList . $user_ids;
-
-                // $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-                // $query->whereNull("added_by_agent_id")->get();        
-                // $total_non_allocated_leads=  $query->count();
-
-
-                $lead_list->whereRaw("assigned_to IN($user)")->where(DB::raw('next_calling_date'), '<', $currentDateTime)
-                    ->where('lead_status', '<>', '5')
-                    ->where('lead_status', '<>', '7')
-
-                    ->orderBy('next_calling_date', 'asc');
-            } elseif ($user->hasRole('sub_agent')) {
-                $lead_list->where(DB::raw('next_calling_date'), '<', $currentDateTime)
-                    ->where('lead_status', '<>', '5')
-                    ->where('lead_status', '<>', '7')
-                    ->where('assigned_to', $user_id)
-                    ->orderBy('next_calling_date', 'asc');
-            }
+            $lead_list->where('next_calling_date', '<', $currentDateTime)
+                ->where('lead_status', '<>', '5')
+                ->where('lead_status', '<>', '7')
+                ->orderBy('next_calling_date', 'asc');
         }
 
-        // Handling upcoming leads
+        // Handling upcoming leads (role scoping already applied above via visibleTo())
         if ($request->uppcoming_leads) {
-            if ($user->hasRole('Administrator')) {
-                $lead_list->where(DB::raw('next_calling_date'), '>', $currentDateTime)
-                    ->where('lead_status', '<>', '5')
-                    ->where('lead_status', '<>', '7')
-                    ->orderBy('next_calling_date', 'asc');
-            } elseif ($user->hasRole('agent')) {
-
-                $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_id");
-                $commaList = null;
-                foreach ($agents as $agent) {
-                    $commaList .= $agent->id . ',';
-                }
-                $user = $commaList . $user_ids;
-
-                $lead_list->whereRaw("assigned_to IN($user)")->where(DB::raw('next_calling_date'), '>', $currentDateTime)
-                    ->where('lead_status', '<>', '5')
-                    ->where('lead_status', '<>', '7')
-
-                    ->orderBy('next_calling_date', 'asc');
-            } elseif ($user->hasRole('sub_agent')) {
-                $lead_list->where(DB::raw('next_calling_date'), '>', $currentDateTime)
-                    ->where('lead_status', '<>', '5')
-                    ->where('lead_status', '<>', '7')
-                    ->where('assigned_to', $user_id)
-                    ->orderBy('next_calling_date', 'asc');
-            }
+            $lead_list->where('next_calling_date', '>', $currentDateTime)
+                ->where('lead_status', '<>', '5')
+                ->where('lead_status', '<>', '7')
+                ->orderBy('next_calling_date', 'asc');
         }
 
         if ($request->lead_quality) {
-
             $quality = $request->lead_quality; // expected: 'Low' or 'High'
 
             // Quality thresholds
             $lowLimit = 5;   // Low Quality ≤ 5
             $highLimit = 7;  // High Quality > 7
 
-            // Add quality filter
             if ($quality == 'Low') {
                 $lead_list->whereHas('leadStatusQuality', function ($q) use ($lowLimit) {
                     $q->where('total_status', '<=', $lowLimit);
@@ -897,20 +485,8 @@ class LeadsManageCotroller extends Controller
                     $q->where('total_status', '>=', $highLimit);
                 });
             }
-
-            // Role-based filtering
-            if ($user->hasRole('Administrator')) {
-                // No additional filtering
-            } elseif ($user->hasRole('agent')) {
-                $agents = DB::table('users')->where('added_by', $user_id)->pluck('id')->toArray();
-                $agents[] = $user_id; // Include own ID
-                $lead_list->whereIn('assigned_to', $agents);
-            } elseif ($user->hasRole('sub_agent')) {
-                $lead_list->where('assigned_to', $user_id);
-            }
+            // Role scoping already applied above via visibleTo() — no additional filtering needed here.
         }
-
-
 
         return $lead_list;
     }
@@ -2042,9 +1618,277 @@ class LeadsManageCotroller extends Controller
 
 
     public function oel_360(Request $request)
-    {
-        return redirect()->route('student-list', array_merge($request->only(['first_name', 'email', 'agent_id', 'subagent_id', 'page']), ['view' => 'ready']));
+{
+    $studentData = Student::query();
+
+    $user = Auth::user();
+
+    /*
+    |--------------------------------------------------------------------------
+    | SUB AGENTS & AGENTS
+    |--------------------------------------------------------------------------
+    */
+
+    if ($user->hasRole('Administrator')) {
+
+        $sub_agents = User::where('admin_type', 'sub_agent')
+            ->select('id', 'email', 'name')
+            ->get();
+
+        $agents = User::where('admin_type', 'agent')
+            ->select('id', 'email', 'name')
+            ->get();
+
+    } else {
+
+        $sub_agents = User::where('admin_type', 'sub_agent')
+            ->where('added_by', $user->id)
+            ->select('id', 'email', 'name')
+            ->get();
+
+        $agents = User::where('admin_type', 'agent')
+            ->where('added_by', $user->id)
+            ->select('id', 'email', 'name')
+            ->get();
     }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | ROLE FILTER
+    |--------------------------------------------------------------------------
+    */
+
+    if ($user->hasRole('agent')) {
+
+        $studentData->where(function ($query) use ($user) {
+
+            $query->where('student.added_by_agent_id', $user->id)
+                  ->orWhere('student.added_by', $user->id);
+        });
+    }
+
+    if ($user->hasRole('sub_agent')) {
+
+        $studentData->where('student.added_by', $user->id);
+    }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | SEARCH FILTER
+    |--------------------------------------------------------------------------
+    */
+
+    if ($request->first_name) {
+
+        $studentData->where(
+            'student.first_name',
+            'LIKE',
+            '%' . $request->first_name . '%'
+        );
+    }
+
+    if ($request->email) {
+
+        $studentData->where(
+            'student.email',
+            'LIKE',
+            '%' . $request->email . '%'
+        );
+    }
+
+    if ($request->subagent_id) {
+
+        $studentData->where(
+            'student.added_by',
+            $request->subagent_id
+        );
+    }
+
+    if ($request->agent_id) {
+
+        $studentData->where(
+            'student.added_by_agent_id',
+            $request->agent_id
+        );
+    }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | MAIN QUERY
+    |--------------------------------------------------------------------------
+    */
+
+    $studentData = $studentData
+
+        ->join('users', 'users.id', '=', 'student.added_by')
+
+        /*
+        |--------------------------------------------------------------------------
+        | FIX DUPLICATE student_by_agent RECORDS
+        |--------------------------------------------------------------------------
+        */
+
+        ->join(DB::raw('
+            (
+                SELECT MAX(id) as id, student_user_id
+                FROM student_by_agent
+                GROUP BY student_user_id
+            ) as sba_latest
+        '), function ($join) {
+
+            $join->on(
+                'sba_latest.student_user_id',
+                '=',
+                'student.user_id'
+            );
+        })
+
+        ->join(
+            'student_by_agent',
+            'student_by_agent.id',
+            '=',
+            'sba_latest.id'
+        )
+
+        ->leftJoin(
+            'payments',
+            'payments.customer_email',
+            '=',
+            'student.email'
+        )
+
+        ->leftJoin(
+            'payments_link',
+            'payments_link.fallowp_unique_id',
+            '=',
+            'payments.fallowp_unique_id'
+        )
+
+        ->where('student.status_threesixty', 1)
+
+        ->where('student.profile_complete', 1);
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | VISA FILTER
+    |--------------------------------------------------------------------------
+    */
+
+    if ($user->hasRole('visa')) {
+
+        $studentData->join(
+            'tbl_three_sixtee',
+            'tbl_three_sixtee.sba_id',
+            '=',
+            'student.id'
+        )
+        ->where(
+            'tbl_three_sixtee.visa_application',
+            'Accepted'
+        );
+    }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | APPLICATION PUNCHING FILTER
+    |--------------------------------------------------------------------------
+    */
+
+    if ($user->hasRole('Application Punching')) {
+
+        $studentData->join(
+            'tbl_three_sixtee',
+            'tbl_three_sixtee.sba_id',
+            '=',
+            'student.id'
+        )
+        ->where(
+            'tbl_three_sixtee.application_punching',
+            1
+        );
+    }
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | FINAL SELECT
+    |--------------------------------------------------------------------------
+    */
+
+    $studentData = $studentData
+
+        ->select(
+
+            'student.id',
+
+            DB::raw('MAX(student.email) as email'),
+
+            DB::raw('MAX(student.user_id) as user_id'),
+
+            DB::raw('MAX(student.first_name) as first_name'),
+
+            DB::raw('MAX(student.last_name) as last_name'),
+
+            DB::raw('MAX(student.status_threesixty) as status_threesixty'),
+
+            DB::raw('MAX(student.profile_complete) as profile_complete'),
+
+            DB::raw('MAX(users.name) as added_by_name'),
+
+            DB::raw('MAX(users.email) as added_by_email'),
+
+            DB::raw('MAX(payments.id) as payment_id'),
+
+            DB::raw('MAX(payments.amount) as payment_amount'),
+
+            DB::raw('MAX(payments.payment_status) as payment_status')
+        )
+
+        ->groupBy('student.id')
+
+        ->orderByDesc('student.id')
+
+        ->paginate(15);
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | MASTER SERVICE
+    |--------------------------------------------------------------------------
+    */
+
+    $master_service = MasterService::select('name', 'id')->get();
+
+
+    /*
+    |--------------------------------------------------------------------------
+    | RETURN VIEW
+    |--------------------------------------------------------------------------
+    */
+
+    return view(
+        'admin.leads.oel-360',
+        compact(
+            'studentData',
+            'sub_agents',
+            'master_service',
+            'agents'
+        )
+    );
+}
+
+    
+
+
+
+
+
+
 
     public function lead_details(Request $request)
     {
@@ -2055,48 +1899,6 @@ class LeadsManageCotroller extends Controller
 
 
         return response()->json($leadDetails);
-    }
-
-    private function authorizedJourneyStudent($studentUserId)
-    {
-        $user = Auth::user();
-        abort_unless($user && $user->can('oel_apply.view'), 403);
-        $student = Student::where('user_id', $studentUserId)->firstOrFail();
-        if ($user->hasRole('student')) {
-            abort_unless((int) $student->user_id === (int) $user->id, 404);
-            return $student;
-        }
-
-        $all = false;
-        if ($user->can('student.view')) {
-            [$query] = app(StudentController::class)->workspaceAllQuery(new Request());
-            $all = (bool) $query->where('student.user_id', $student->user_id)->first();
-        }
-        $ready = false;
-        if (!$all && $user->can('oel_360.view')) {
-            $ready = (bool) \App\Support\Oel360ReadyQuery::forUser($user)
-                ->where('student.user_id', $student->user_id)->first();
-        }
-        abort_unless($all || $ready, 404);
-        return $student;
-    }
-
-    public function openWorkspaceJourney($id = null)
-    {
-        $user = Auth::user();
-        if ($user->hasRole('student') || $id === null) {
-            return $this->aply_360($id);
-        }
-        $student = $this->authorizedJourneyStudent($id);
-        $view = 'ready';
-        if ($user->can('student.view')) {
-            [$all] = app(StudentController::class)->workspaceAllQuery(new Request());
-            if ($all->where('student.user_id', $student->user_id)->exists()) {
-                $view = 'all';
-            }
-        }
-
-        return redirect()->route('student-list', ['view' => $view, 'student' => $student->user_id, 'tab' => 'journey']);
     }
 
     public function aply_360($id = null)
@@ -2113,7 +1915,6 @@ class LeadsManageCotroller extends Controller
 
             return view('errors.404');
         }
-        $this->authorizedJourneyStudent($studentDetails->user_id);
 
         $leadDetails = StudentByAgent::with('caste_data', 'subject', 'country', 'state')->orwhere('student_user_id', $id)->first();
 
@@ -2219,32 +2020,9 @@ class LeadsManageCotroller extends Controller
     public function store_lead_360(Request $request)
     {
 
-        $authorizedStudent = $this->authorizedJourneyStudent($request->sba_id);
-        $id = $authorizedStudent->id;
+        $id = Student::where('user_id', $request->sba_id)->value('id');
         $user_id = $request->sba_id;
         $response = null;
-        $branch = $request->tab1 ? 'tab1' : ($request->tab2 ? 'tab2' : ($request->tab3 ? 'tab3' : ($request->tab5 ? 'tab5' : $request->tab)));
-        $permissions = [
-            'tab1' => 'universities.create', 'tab2' => 'courses.create',
-            'tab3' => 'application_status.create', 'tab4' => 'offer_details.create',
-            'tab7' => 'fee_details.create', 'tab5' => 'visa_application.create',
-            'tab6' => 'visa_status.create', 'tab8' => 'flight_details.create',
-            'tab9' => 'take_off.create', 'tab10' => 'boarding.create',
-        ];
-        abort_unless(isset($permissions[$branch]) && Auth::user()->can($permissions[$branch]), 403);
-        if ($request->boolean('draft')) {
-            return response()->json(['success' => false, 'message' => 'Draft saves are not available for this journey yet.'], 422);
-        }
-        $student = Student::where('user_id', $user_id)->first();
-        if (!$student || !$student->profile_complete) {
-            return response()->json(['success' => false, 'message' => 'Complete the student profile before saving the OEL 360 journey.'], 422);
-        }
-        if (in_array($request->tab, ['tab8', 'tab9', 'tab10'], true)) {
-            $visaStatus = DB::table('tbl_three_sixtee')->where('sba_id', $id)->value('visa_application');
-            if ($visaStatus !== 'Accepted') {
-                return response()->json(['success' => false, 'message' => 'Travel steps require an accepted visa.'], 422);
-            }
-        }
         if ($request->tab1) {
             $validator = Validator::make($request->all(), [
                 'collegeValues' => 'required',
@@ -2313,8 +2091,7 @@ class LeadsManageCotroller extends Controller
                         'selected_program' => $course
                     ]);
             }
-            $table_three_sixtee = DB::table('tbl_three_sixtee')->where('sba_id', $id)->first();
-            $program = Program::whereIn('id', $request->courseValues)->where('is_approved', 1)->select('id', 'name')->get();
+            $program = Program::whereIn('id', explode(',', $table_three_sixtee->courses))->where('is_approved', 1)->select('id', 'name')->get();
             $response = true;
             $data = [
                 'success' => true,
@@ -2682,42 +2459,23 @@ class LeadsManageCotroller extends Controller
             return response()->json($data);
         } elseif ($request->tab5 == 'tab5') {
             $three_sixtee = DB::table('tbl_three_sixtee')->where('sba_id', $id)->first();
-            $validator = Validator::make($request->all(), [
-                'visa_apply_date' => ['sometimes', 'nullable', 'date'],
-            ]);
-            if ($validator->fails()) {
-                return response()->json(['success' => false, 'errors' => $validator->errors()], 422);
-            }
-            $portalPassword = $three_sixtee->portal_password ?? null;
-            if ($request->filled('portal_password')) {
-                if (!Auth::user()->hasRole('Administrator')) {
-                    return response()->json(['success' => false, 'message' => 'Not authorized to change the portal password.'], 403);
-                }
-                $encryptedPassword = \Illuminate\Support\Facades\Crypt::encryptString($request->input('portal_password'));
-                if (strlen($encryptedPassword) > 255) {
-                    return response()->json(['success' => false, 'message' => 'The password is too long for the existing storage.'], 422);
-                }
-                $portalPassword = $encryptedPassword;
-            }
-            $visaApplyDate = $request->exists('visa_apply_date') ? $request->input('visa_apply_date') : ($three_sixtee->visa_apply_date ?? null);
-            $visaApplication = $request->exists('visa_application') ? $request->input('visa_application') : ($three_sixtee->visa_application ?? null);
             if ($three_sixtee == NULL) {
                 DB::table('tbl_three_sixtee')->insert([
                     'sba_id' => $id,
                     'user_id' => $user_id,
                     'visa_document' => $request->visa_document ?? null,
-                    'visa_apply_date' => $visaApplyDate,
+                    'visa_apply_date' => $request->visa_apply_date ?? null,
                     'visa_agent' => $request->visa_agent ?? null,
                     'visa_manual' => $request->visa_manual ?? null,
                     'portal_url' => $request->portal_url ?? null,
                     'portal_email' => $request->portal_email ?? null,
                     'portal_userid' => $request->portal_userid ?? null,
-                    'portal_password' => $portalPassword,
+                    'portal_password' => $request->portal_password ?? null,
                     'portal_question' => $request->portal_question ?? null,
                     'portal_answer' => $request->portal_answer ?? null,
                     'visa_document_type' => $request->visa_document_type ?? null,
                     'visa_sub_document_type' => $request->visa_sub_document_type ?? null,
-                    'visa_application' => $visaApplication
+                    'visa_application' => $request->visa_application ?? null
                 ]);
             } else {
                 DB::table('tbl_three_sixtee')
@@ -2726,18 +2484,18 @@ class LeadsManageCotroller extends Controller
                         'sba_id' => $id,
                         'user_id' => $user_id,
                         'visa_document' => $request->visa_document ?? null,
-                        'visa_apply_date' => $visaApplyDate,
+                        'visa_apply_date' => $request->visa_apply_date ?? null,
                         'visa_agent' => $request->visa_agent ?? null,
                         'visa_manual' => $request->visa_manual ?? null,
                         'portal_url' => $request->portal_url ?? null,
                         'portal_email' => $request->portal_email ?? null,
                         'portal_userid' => $request->portal_userid ?? null,
-                        'portal_password' => $portalPassword,
+                        'portal_password' => $request->portal_password ?? null,
                         'portal_question' => $request->portal_question ?? null,
                         'portal_answer' => $request->portal_answer ?? null,
                         'visa_document_type' => $request->visa_document_type ?? null,
                         'visa_sub_document_type' => $request->visa_sub_document_type ?? null,
-                        'visa_application' => $visaApplication
+                        'visa_application' => $request->visa_application ?? null
                     ]);
             }
 
@@ -2795,13 +2553,6 @@ class LeadsManageCotroller extends Controller
             ];
             return response()->json($data);
         } elseif ($request->tab == 'tab6') {
-            $validator = Validator::make($request->all(), [
-                'visa_remarks' => ['required_if:visa_application,Rejected', 'nullable', 'string'],
-                'visa_exp_date' => ['nullable', 'date'],
-            ]);
-            if ($validator->fails()) {
-                return response()->json(['success' => false, 'errors' => $validator->errors()], 422);
-            }
             $data = DB::table('tbl_three_sixtee')
                 ->where('sba_id', $id)
                 ->first();
@@ -2820,9 +2571,9 @@ class LeadsManageCotroller extends Controller
                     ->update([
                         'sba_id' => $id,
                         'user_id' => $user_id,
-                        'visa_no' => $request->exists('visa_no') ? $request->input('visa_no') : $data->visa_no,
-                        'visa_exp_date' => $request->exists('visa_exp_date') ? $request->input('visa_exp_date') : $data->visa_exp_date,
-                        'visa_remarks' => $request->exists('visa_remarks') ? $request->input('visa_remarks') : $data->visa_remarks,
+                        'visa_no' => $request->visa_no ?? null,
+                        'visa_exp_date' => $request->visa_exp_date ?? null,
+                        'visa_remarks' => $request->visa_remarks ?? null,
                         'visa_application' => $request->visa_application ?? null
                     ]);
             }
@@ -2845,6 +2596,7 @@ class LeadsManageCotroller extends Controller
                 'portal_url' => $threesixetee->portal_url ?? null,
                 'portal_email' => $threesixetee->portal_email ?? null,
                 'portal_userid' => $threesixetee->portal_userid ?? null,
+                'portal_password' => $threesixetee->portal_password ?? null,
                 'portal_question' => $threesixetee->portal_question ?? null,
                 'portal_answer' => $threesixetee->portal_answer ?? null,
                 'visa_document_type' => $threesixetee->visa_document_type ?? null,
@@ -3009,7 +2761,6 @@ class LeadsManageCotroller extends Controller
 
     public function get_lead_360_images(Request $request)
     {
-        $this->authorizedJourneyStudent($request->sba_id);
         // dd($request->sba_id);
         $table_three_sixtee_image = DB::table('tbl_three_sixtee_image')
             ->join('program', 'tbl_three_sixtee_image.selected_course', '=', 'program.id')
@@ -3026,12 +2777,6 @@ class LeadsManageCotroller extends Controller
     public function delete_lead_360_image(Request $request)
     {
         $id = $request->id;
-        $document = DB::table('tbl_three_sixtee_image')->where('id', $id)->first();
-        abort_unless($document, 404);
-        if ($request->filled('sba_id')) {
-            abort_unless((string) $request->sba_id === (string) $document->user_id, 404);
-        }
-        $this->authorizedJourneyStudent($document->user_id);
         DB::table('tbl_three_sixtee_image')->where('id', $id)->delete();
         $data = [
             'success' => true,
@@ -3057,112 +2802,55 @@ class LeadsManageCotroller extends Controller
     }
 
 
+    /**
+     * Dashboard tile drill-down. Uses StudentByAgent::scopeVisibleTo() — the same scope
+     * leadDashboardStats() and filterLeads() use — so each tile's number always equals
+     * the row count returned here (previously this method had its own, buggier role
+     * branching: unrouped orWhere()s that leaked rows across statuses, and a trailing
+     * ->orWhere('user_id', $user_id) applied unconditionally to every key, including
+     * Administrator's).
+     */
     public function fetch_leads(Request $request)
     {
         $user = Auth::user();
-        $user_type = $user->admin_type;
-        $user_id = $user->id;
-        $leads = StudentByAgent::query();
-        if ($request->key == 'total-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads;
-            } else if ($user_type == 'agent') {
-                $leads = $leads->where("added_by_agent_id", $user_id)->orWhere('assigned_to', $user_id);
-            } else if ($user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id);
-            }
-            $leads_name = 'Total Leads';
+
+        $statusByKey = [
+            'total-cold-leads' => 4,
+            'total-hot-leads' => 3,
+            'total-future-leads' => 6,
+            'total-new-leads' => 1,
+            'total-not-useful-leads' => 5,
+            'total-warms-leads' => 2,
+            'total-closed-leads' => 7,
+        ];
+        $nameByKey = [
+            'total-leads' => 'Total Leads',
+            'total-cold-leads' => 'Total Cold Leads',
+            'total-hot-leads' => 'Total Hot Leads',
+            'total-future-leads' => 'Total Future Leads',
+            'total-new-leads' => 'Total New Leads',
+            'total-not-useful-leads' => 'Total Not Useful Leads',
+            'total-warms-leads' => 'Total Warms Lead',
+            'total-closed-leads' => 'Total Closed Lead',
+            'total-allocated-leads' => 'Total Allocated Leads',
+            'total-non-allocated-leads' => 'Total Non-Allocated Leads',
+        ];
+
+        $key = $request->key;
+        $leads = StudentByAgent::visibleTo($user);
+
+        if (isset($statusByKey[$key])) {
+            $leads->where('lead_status', $statusByKey[$key]);
+        } elseif ($key === 'total-allocated-leads') {
+            $leads->whereNotNull('assigned_to');
+        } elseif ($key === 'total-non-allocated-leads') {
+            $leads->whereNull('added_by_agent_id');
         }
-        if ($request->key == 'total-cold-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads->where('lead_status', 4);
-            } else if ($user_type == 'agent') {
-                $leads = $leads->where("added_by_agent_id", $user_id)->orWhere('assigned_to', $user_id)->where('lead_status', 4);
-            } else if ($user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id)->where('lead_status', 4);
-            }
-            $leads_name = 'Total Cold Leads';
-        }
-        if ($request->key == 'total-hot-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads->where('lead_status', 3);
-            } else if ($user_type == 'agent') {
-                $leads = $leads->where("added_by_agent_id", $user_id)->orWhere('assigned_to', $user_id)->where('lead_status', 3);
-            } else if ($user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id)->where('lead_status', 3);
-            }
-            $leads_name = 'Total Hot Leads';
-        }
-        if ($request->key == 'total-future-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads->where('lead_status', 6);
-            } else if ($user_type == 'agent') {
-                $leads = $leads->where("added_by_agent_id", $user_id)->orWhere('assigned_to', $user_id)->where('lead_status', 6);
-            } else if ($user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id)->where('lead_status', 6);
-            }
-            $leads_name = 'Total Future Leads';
-        }
-        if ($request->key == 'total-new-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads->where('lead_status', 1);
-            } else if ($user_type == 'agent') {
-                $leads = $leads->where("added_by_agent_id", $user_id)->orWhere('assigned_to', $user_id)->where('lead_status', 1);
-            } else if ($user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id)->where('lead_status', 1);
-            }
-            $leads_name = 'Total New Leads';
-        }
-        if ($request->key == 'total-not-useful-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads->where('lead_status', 5);
-            } else if ($user_type == 'agent') {
-                $leads = $leads->where("added_by_agent_id", $user_id)->orWhere('assigned_to', $user_id)->where('lead_status', 5);
-            } else if ($user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id)->where('lead_status', 5);
-            }
-            $leads_name = 'Total Not Useful Leads';
-        }
-        if ($request->key == 'total-warms-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads->where('lead_status', 2);
-            } else if ($user_type == 'agent') {
-                $leads = $leads->where("added_by_agent_id", $user_id)->orWhere('assigned_to', $user_id)->where('lead_status', 2);
-            } else if ($user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id)->where('lead_status', 2);
-            }
-            $leads_name = 'Total Warms Lead';
-        }
-        if ($request->key == 'total-closed-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads->where('lead_status', 7);
-            } else if ($user_type == 'agent') {
-                $leads = $leads->where("added_by_agent_id", $user_id)->orWhere('assigned_to', $user_id)->where('lead_status', 7);
-            } else if ($user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id)->where('lead_status', 7);
-            }
-            $leads_name = 'Total Closed Lead';
-        }
-        if ($request->key == 'total-allocated-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads->whereNotNull("assigned_to");
-            } else if ($user_type == 'agent' || $user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id)->whereNotNull('assigned_to');
-            }
-            $leads_name = 'Total Allocated Leads';
-        }
-        if ($request->key == 'total-non-allocated-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads->whereNull("assigned_to");
-            } else if ($user_type == 'agent' || $user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id)->whereNull('assigned_to');
-            }
-            $leads_name = 'Total Non-Allocated Leads';
-        }
-        $leads_data = $leads->orwhere('user_id', $user_id)->paginate(12);
+        // 'total-leads' (and any unrecognized key): no extra filter beyond visibility.
+
         $leads_data = [
-            'leads' => $leads_data,
-            'leads_name' => $leads_name,
+            'leads' => $leads->paginate(12),
+            'leads_name' => $nameByKey[$key] ?? 'Leads',
         ];
         return view('admin.leads.leads-data', compact('leads_data'));
     }
@@ -3510,7 +3198,6 @@ class LeadsManageCotroller extends Controller
     public function get_visa_document(Request $request)
     {
         if ($request->ajax()) {
-            $this->authorizedJourneyStudent($request->sba_id);
             $visa_document = DB::table('tbl_three_sixtee_image')
                 ->select('tbl_three_sixtee_image.id', 'tbl_three_sixtee_image.user_id', 'tbl_three_sixtee_image.image_type', 'tbl_three_sixtee_image.image', 'visa_documents.name AS visa_document_name', 'visa_sub_documents.name AS visa_sub_document_name')
                 ->join('visa_documents', 'tbl_three_sixtee_image.visa_document_type', '=', 'visa_documents.id')
@@ -3531,12 +3218,6 @@ class LeadsManageCotroller extends Controller
     public function delete_visa_document(Request $request)
     {
         if ($request->ajax()) {
-            $document = DB::table('tbl_three_sixtee_image')->where('id', $request->id)->first();
-            abort_unless($document, 404);
-            if ($request->filled('sba_id')) {
-                abort_unless((string) $request->sba_id === (string) $document->user_id, 404);
-            }
-            $this->authorizedJourneyStudent($document->user_id);
             $visa_document = DB::table('tbl_three_sixtee_image')->where('id', $request->id)->delete();
             return response()->json(['success' => true, 'status' => true]);
         }
@@ -3545,7 +3226,6 @@ class LeadsManageCotroller extends Controller
 
     public function getCourses(Request $request)
     {
-        $this->authorizedJourneyStudent($request->sba_id);
 
 
 

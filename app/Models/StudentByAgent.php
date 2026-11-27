@@ -62,5 +62,42 @@ class StudentByAgent extends Model
 {
     return $this->hasOne(LeadStatusQuality::class, 'student_id', 'id');
 }
+
+    /**
+     * Single source of truth for "which leads can $user see", replacing the three
+     * near-duplicate role branches previously in LeadsManageCotroller::leadsDashboard(),
+     * filterLeads(), and fetch_leads(). Matches filterLeads()'s definition, which is the
+     * most complete of the three (see Step-1 report: the old leadsDashboard() total for
+     * Digital Marketing omitted the facebook/UK-landing source leads that filterLeads()
+     * and the list page always included).
+     */
+    public function scopeVisibleTo($query, User $user)
+    {
+        if ($user->hasRole('Administrator')) {
+            return $query;
+        }
+
+        if ($user->hasRole('agent')) {
+            $subAgentIds = \Illuminate\Support\Facades\DB::table('users')
+                ->where('added_by', $user->id)
+                ->pluck('id')
+                ->push($user->id);
+
+            return $query->whereIn('assigned_to', $subAgentIds);
+        }
+
+        if ($user->hasRole('Digital Marketing')) {
+            return $query->where(function ($q) use ($user) {
+                $q->where('user_id', $user->id)
+                    ->orWhere('assigned_to', $user->id)
+                    ->orWhereIn('source', ['facebook-leads', 'UK Landing Page - Google Ads']);
+            });
+        }
+
+        // sub_agent, visa, Application Punching
+        return $query->where(function ($q) use ($user) {
+            $q->where('assigned_to', $user->id)->orWhere('user_id', $user->id);
+        });
+    }
 }
 
