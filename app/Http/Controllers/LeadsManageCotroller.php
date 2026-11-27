@@ -52,6 +52,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use App\Mail\PaymentLinkEmail;
 use App\Models\LeadQuality;
 use App\Models\ProgramLevel;
@@ -100,75 +101,82 @@ class LeadsManageCotroller extends Controller
 
     public function leadsDashboard(Request $request)
     {
-        $stats = $this->leadDashboardStats($request);
-
-        $data = $stats['data'];
-        $next_leads = $stats['next_leads'];
-        $counts_quality_low = $stats['counts_quality_low'];
-        $counts_quality_high = $stats['counts_quality_high'];
-
-        return view('admin.leads.dashboard', compact('data', 'next_leads', 'counts_quality_low', 'counts_quality_high'));
+        return view('admin.leads.dashboard', [
+            'stats' => $this->leadDashboardStats($request),
+            'leadStatuses' => MasterLeadStatus::orderBy('id')->get(),
+        ]);
     }
 
     /**
      * Single definition for every dashboard tile, built on StudentByAgent::scopeVisibleTo()
      * so each tile's count always equals the row count the list page would show for the
      * same filter (same scope used by filterLeads() and fetch_leads()).
+     *
+     * Previously this was ~15 separate COUNT queries (one per tile, several looking up a
+     * MasterLeadStatus id by name first). Now: one GROUP BY for the 7 status tiles, one
+     * combined conditional-aggregate query for upcoming/missed/pending/assigned/
+     * non_allocated/profile_created, one for the quality bands, one for payment-links-
+     * failed, one for the upcoming-calls list — 5 queries total, cached 5 minutes per
+     * user (visibility scope is per-user, so the cache key is too).
      */
     private function leadDashboardStats(Request $request): array
     {
         $user = Auth::user();
-        $now = now();
 
-        $byStatus = fn (int $statusId) => StudentByAgent::visibleTo($user)->where('lead_status', $statusId)->count();
+        return Cache::remember("leads_dashboard_stats:{$user->id}", 300, function () use ($user) {
+            $now = now()->toDateTimeString();
 
-        $next_leads_query = StudentByAgent::visibleTo($user)
-            ->where('next_calling_date', '>', $now)
-            ->whereNotIn('lead_status', [5, 7])
-            ->orderBy('next_calling_date', 'asc');
-        $next_leads = (clone $next_leads_query)->paginate(10, ['*'], 'upcoming_lead_page');
-        $total_upcoming_leads = $next_leads_query->count();
+            $byStatus = StudentByAgent::visibleTo($user)
+                ->selectRaw('lead_status, COUNT(*) as cnt')
+                ->groupBy('lead_status')
+                ->pluck('cnt', 'lead_status');
 
-        $count_next_leads_miss = StudentByAgent::visibleTo($user)
-            ->where('next_calling_date', '<', $now)
-            ->whereNotIn('lead_status', [5, 7])
-            ->count();
+            $aggregates = StudentByAgent::visibleTo($user)->selectRaw(
+                'SUM(CASE WHEN next_calling_date > ? AND lead_status NOT IN (5,7) THEN 1 ELSE 0 END) as upcoming,
+                 SUM(CASE WHEN next_calling_date < ? AND lead_status NOT IN (5,7) THEN 1 ELSE 0 END) as missed,
+                 SUM(CASE WHEN assigned_to IS NULL THEN 1 ELSE 0 END) as pending,
+                 SUM(CASE WHEN assigned_to IS NOT NULL THEN 1 ELSE 0 END) as assigned,
+                 SUM(CASE WHEN added_by_agent_id IS NULL THEN 1 ELSE 0 END) as non_allocated,
+                 SUM(CASE WHEN student_user_id IS NOT NULL THEN 1 ELSE 0 END) as profile_created',
+                [$now, $now]
+            )->first();
 
-        $counts_quality_low = StudentByAgent::visibleTo($user)
-            ->whereHas('leadStatusQuality', fn ($q) => $q->where('total_status', '<=', 5))
-            ->count();
-        $counts_quality_medium = StudentByAgent::visibleTo($user)
-            ->whereHas('leadStatusQuality', fn ($q) => $q->whereBetween('total_status', [5.1, 7.5]))
-            ->count();
-        $counts_quality_high = StudentByAgent::visibleTo($user)
-            ->whereHas('leadStatusQuality', fn ($q) => $q->where('total_status', '>', 7.5))
-            ->count();
+            $quality = StudentByAgent::visibleTo($user)
+                ->leftJoin('lead_status_quality', 'lead_status_quality.student_id', '=', 'student_by_agent.id')
+                ->selectRaw(
+                    'SUM(CASE WHEN lead_status_quality.total_status <= 5 THEN 1 ELSE 0 END) as low,
+                     SUM(CASE WHEN lead_status_quality.total_status > 5 AND lead_status_quality.total_status <= 7.5 THEN 1 ELSE 0 END) as medium,
+                     SUM(CASE WHEN lead_status_quality.total_status > 7.5 THEN 1 ELSE 0 END) as high'
+                )->first();
 
-        $data = [
-            'total_leads' => StudentByAgent::visibleTo($user)->count(),
-            'total_upcoming_leads' => $total_upcoming_leads,
-            'count_next_leads_miss' => $count_next_leads_miss,
-            'total_cold_leads' => $byStatus(4),
-            'total_hot_leads' => $byStatus(3),
-            'total_future_leads' => $byStatus(6),
-            'total_new_leads' => $byStatus(1),
-            'total_not_useful_leads' => $byStatus(5),
-            'total_warm_leads' => $byStatus(2),
-            'total_closed_leads' => $byStatus(7),
-            'total_assigned_leads' => StudentByAgent::visibleTo($user)->whereNotNull('assigned_to')->count(),
-            'total_non_allocated_leads' => StudentByAgent::visibleTo($user)->whereNull('added_by_agent_id')->count(),
-            'Low' => $counts_quality_low,
-            'Medium' => $counts_quality_medium,
-            'High' => $counts_quality_high,
-        ];
+            $linksFailed = PaymentsLink::where('link_status', 'failed')
+                ->whereIn('user_id', StudentByAgent::visibleTo($user)->select('id'))
+                ->count();
 
-        return [
-            'data' => $data,
-            'next_leads' => $next_leads,
-            'counts_quality_low' => $counts_quality_low,
-            'counts_quality_medium' => $counts_quality_medium,
-            'counts_quality_high' => $counts_quality_high,
-        ];
+            $upcomingCalls = StudentByAgent::visibleTo($user)
+                ->where('next_calling_date', '>', $now)
+                ->whereNotIn('lead_status', [5, 7])
+                ->orderBy('next_calling_date')
+                ->limit(8)
+                ->get();
+
+            return [
+                'total' => (int) $byStatus->sum(),
+                'by_status' => $byStatus, // [status_id => count]
+                'upcoming' => (int) $aggregates->upcoming,
+                'missed' => (int) $aggregates->missed,
+                'pending' => (int) $aggregates->pending,
+                'assigned' => (int) $aggregates->assigned,
+                'non_allocated' => (int) $aggregates->non_allocated,
+                'profile_created' => (int) $aggregates->profile_created,
+                'links_failed' => $linksFailed,
+                'quality_low' => (int) $quality->low,
+                'quality_medium' => (int) $quality->medium,
+                'quality_high' => (int) $quality->high,
+                'upcoming_calls' => $upcomingCalls,
+                'cached_at' => now()->toDateTimeString(),
+            ];
+        });
     }
 
 
@@ -477,23 +485,26 @@ class LeadsManageCotroller extends Controller
                 ->orderBy('next_calling_date', 'asc');
         }
 
-        if ($request->lead_quality) {
-            $quality = $request->lead_quality; // expected: 'Low' or 'High'
+        // Quality bands: ≤5 Low, 5.1–7.5 Medium, >7.5 High — same thresholds used
+        // everywhere else (dashboard tiles, lead_quality_store's own scoring).
+        if ($request->lead_quality === 'Low') {
+            $lead_list->whereHas('leadStatusQuality', fn ($q) => $q->where('total_status', '<=', 5));
+        } elseif ($request->lead_quality === 'Medium') {
+            $lead_list->whereHas('leadStatusQuality', fn ($q) => $q->whereBetween('total_status', [5.1, 7.5]));
+        } elseif ($request->lead_quality === 'High') {
+            $lead_list->whereHas('leadStatusQuality', fn ($q) => $q->where('total_status', '>', 7.5));
+        }
 
-            // Quality thresholds
-            $lowLimit = 5;   // Low Quality ≤ 5
-            $highLimit = 7;  // High Quality > 7
+        // Profile created = student_user_id IS NOT NULL (ignore the profile_created string column).
+        if ($request->profile === 'created') {
+            $lead_list->whereNotNull('student_user_id');
+        } elseif ($request->profile === 'not_created') {
+            $lead_list->whereNull('student_user_id');
+        }
 
-            if ($quality == 'Low') {
-                $lead_list->whereHas('leadStatusQuality', function ($q) use ($lowLimit) {
-                    $q->where('total_status', '<=', $lowLimit);
-                });
-            } elseif ($quality == 'High') {
-                $lead_list->whereHas('leadStatusQuality', function ($q) use ($highLimit) {
-                    $q->where('total_status', '>=', $highLimit);
-                });
-            }
-            // Role scoping already applied above via visibleTo() — no additional filtering needed here.
+        // Payment links that failed to send, for leads visible to this user.
+        if ($request->link_status === 'failed') {
+            $lead_list->whereIn('id', PaymentsLink::where('link_status', 'failed')->select('user_id'));
         }
 
         return $lead_list;

@@ -83,20 +83,20 @@ class StudentByAgent extends Model
                 ->pluck('id')
                 ->push($user->id);
 
-            return $query->whereIn('assigned_to', $subAgentIds);
+            return $query->whereIn('student_by_agent.assigned_to', $subAgentIds);
         }
 
         if ($user->hasRole('Digital Marketing')) {
             return $query->where(function ($q) use ($user) {
-                $q->where('user_id', $user->id)
-                    ->orWhere('assigned_to', $user->id)
-                    ->orWhereIn('source', ['facebook-leads', 'UK Landing Page - Google Ads']);
+                $q->where('student_by_agent.user_id', $user->id)
+                    ->orWhere('student_by_agent.assigned_to', $user->id)
+                    ->orWhereIn('student_by_agent.source', ['facebook-leads', 'UK Landing Page - Google Ads']);
             });
         }
 
         // sub_agent, visa, Application Punching
         return $query->where(function ($q) use ($user) {
-            $q->where('assigned_to', $user->id)->orWhere('user_id', $user->id);
+            $q->where('student_by_agent.assigned_to', $user->id)->orWhere('student_by_agent.user_id', $user->id);
         });
     }
 }
