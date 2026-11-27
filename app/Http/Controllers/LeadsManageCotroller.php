@@ -709,24 +709,46 @@ class LeadsManageCotroller extends Controller
         }
         $paymentMode = ucfirst(strtolower($paymentMode));
 
+        // DB changes commit first; the mail — which can legitimately fail — is sent
+        // after commit, in its own try/catch, so a mail failure only flips link_status
+        // to 'failed' instead of rolling back the token we already regenerated or
+        // returning a 500 that hides the fact the token change was already saved.
         try {
+            DB::beginTransaction();
             if ($paymentMode === 'Online') {
-                // Online payment: regenerate token and send payment link
                 $token = $this->generateToken();
                 $payment->token = $token;
                 $payment->expired_in = date('Y-m-d H:i:s', strtotime('+10 days'));
                 $payment->is_panding = 1;
                 $payment->save();
+            }
+            DB::commit();
+        } catch (\Exception $e) {
+            DB::rollBack();
+            \Log::error('Resend payment link save failed: ' . $e->getMessage());
+            return response()->json(["message" => "Failed to resend: " . $e->getMessage()], 500);
+        }
 
+        $linkFailed = false;
+
+        try {
+            if ($paymentMode === 'Online') {
                 $paymentData = [
                     'name' => $payment->name ?? '',
-                    'payment_link' => url('/pay-now/c?token=' . $token),
+                    'payment_link' => url('/pay-now/c?token=' . $payment->token),
                     'amount' => ($pending * 3 / 100) + $pending,
                 ];
                 Mail::mailer('bravo')
                     ->to($payment->email)
                     ->send(new \App\Mail\PaymentLinkEmail($paymentData));
-                
+
+                $payment->forceFill([
+                    'link_status'  => 'sent',
+                    'link_sent_at' => now(),
+                    'link_channel' => 'email',
+                    'link_error'   => null,
+                ])->save();
+
                 $message = 'Payment link resent successfully';
             } else {
                 // Offline payment (Cash/Cheque/Bank/COD): send reminder with pending details
@@ -734,26 +756,29 @@ class LeadsManageCotroller extends Controller
                     'name' => $payment->name ?? '',
                     'email' => $payment->email ?? '',
                 ];
-                
-                $reminderData = [
-                    'name' => $studentData->name,
-                    'amount' => $payment->amount ?? 0,
-                    'pending_amount' => $pending,
-                    'payment_mode' => $paymentMode,
-                    'due_date' => $payment->due_date ?? null,
-                ];
-                
+
                 // Send generic reminder - you can customize this mail
                 Mail::to($studentData->email)->send(new \App\Mail\StudentPraposelMail($studentData));
-                
+
                 $message = 'Pending payment reminder sent successfully';
             }
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             \Log::error('Resend payment reminder failed: ' . $e->getMessage());
-            return response()->json(["message" => "Failed to send reminder: " . $e->getMessage()], 500);
+            if ($paymentMode === 'Online') {
+                $payment->forceFill([
+                    'link_status' => 'failed',
+                    'link_error'  => $e->getMessage(),
+                ])->save();
+                $linkFailed = true;
+            } else {
+                return response()->json(["message" => "Failed to send reminder: " . $e->getMessage()], 500);
+            }
         }
 
-        return response()->json(["message" => $message]);
+        return response()->json([
+            'message' => $linkFailed ? 'Link failed to send — the token was still regenerated.' : $message,
+            'link_failed' => $linkFailed,
+        ]);
     }
     
     /**
@@ -1030,7 +1055,7 @@ class LeadsManageCotroller extends Controller
         $uniqueId = $this->uniqidgenrate();
 
          // Validate sub_service when payment is involved
-       
+
          $rules = [];
         if ($request->has('paymentMode') && in_array($request->paymentMode, ['Cash', 'Cheque', 'Bank', 'Online'])) {
             $rules['sub_service'] = 'required|array|min:1';
@@ -1043,65 +1068,6 @@ class LeadsManageCotroller extends Controller
             }
         }
 
-        // ============== ONLINE PAYMENT ===================
-        if ($request->paymentMode == 'Online') {
-
-            $paymentType = $request->paymentType;
-            $paymentMode = $request->payment_mode;
-            $token       = $this->generateToken();
-
-            $studentdata = StudentByAgent::select('email', 'name')
-                ->where('id', $request->student_id)
-                ->first();
-
-            // Amount calculation
-            $discount = $request->discount ?? 0;
-            $pending  = $request->panding ?? 0;
-            $amount   = $request->amount - $discount - $pending;
-
-            $paymentLinkData = [
-                'token'                => $token,
-                'app_id'              => $request->student_id,
-                'user_id'              => $request->student_id,
-                'email'                => $studentdata->email,
-                'payment_type'         => $paymentType,
-                'sub_service'          => isset($request->sub_service) ? implode(',', $request->sub_service) : null,
-                'is_discount'          => $request->is_discount ?? 0,
-                'discount'             => $discount,
-                'payment_type_remarks' => "",
-                'payment_mode'         => $paymentMode,
-                'payment_mode_remarks' => "",
-                'amount'               => $amount,
-                'expired_in'           => date('Y-m-d H:i:s', strtotime('+ 10 days')),
-                'fallowp_unique_id'    => $uniqueId,
-                'due_date'             => $request->due_date ?? 0,
-                // 'is_panding'           => $request->is_panding ?? 0,
-                'is_panding'           => 0,
-
-                'panding'              => $pending,
-                'master_service'       => $paymentMode,
-            ];
-
-            PaymentsLink::create($paymentLinkData);
-
-            $paymentData = [
-                'name'         => $studentdata->name,
-                'payment_link' => url('/pay-now/c?token=' . $token),
-                'amount'       => ($amount * 3 / 100) + $amount,
-            ];
-
-            $attachmentPath = public_path('frontend/studentPraposel.pdf');
-            $attachmentName = 'studentPraposel.pdf';
-
-
-
-            // SEND EMAIL
-            Mail::mailer('bravo')
-                ->to($studentdata->email)
-                ->send(new PaymentLinkEmail($paymentData));
-        }
-
-        // ============== FOLLOW-UP TIME CALCULATION ===================
         $lead = StudentByAgent::where('id', $request->student_id)->first();
         $diff = $lead->created_at->diff(now());
 
@@ -1113,122 +1079,195 @@ class LeadsManageCotroller extends Controller
         $followupText = $parts ? implode(' ', $parts) : '0 minutes';
         $followupMinutes = now()->diffInMinutes($lead->created_at);
 
-        // Update lead follow-up data
-        StudentByAgent::where('id', $request->student_id)->update([
-            'next_calling_date'       => $request->next_calling_date,
-            'lead_status'             => $request->lead_status,
-            'intake'                  => $request->intake,
-            'intake_year'             => $request->intake_year,
-            'student_comment'         => $request->comment,
-            'follow_up_delay_minutes' => $followupMinutes,
-            'follow_up_delay_text'    => $followupText,
-            'updated_at'              => now(),
-        ]);
-
-        // ============== CASH / CHEQUE / BANK PAYMENT ===================
-        if (in_array($request->paymentMode, ['Cash', 'Cheque', 'Bank'])) {
-
-            $discount = $request->discount ?? 0;
-            $pending  = $request->panding ?? 0;
-            $amount   = $request->amount - $discount - $pending;
-
-          
-
-            $email = StudentByAgent::where('id', $request->student_id)->value('email');
-            $name  = StudentByAgent::where('id', $request->student_id)->value('name');
-
-            $payments = PaymentsLink::create([
-                'token'                => $this->generateToken(),
-                'user_id'              => $request->student_id,
-                'app_id'              => $request->student_id,
-                'email'                => $email,
-                'payment_type'         => $request->payment_type,
-                'sub_service'          => isset($request->sub_service) ? implode(',', $request->sub_service) : null,
-                'is_discount'          => $request->is_discount ?? 0,
-                'discount'             => $discount,
-                'payment_type_remarks' => "",
-                'payment_mode'         => $request->paymentMode,
-                'master_service'       => $request->paymentType,
-                'payment_mode_remarks' => "",
-                'amount'               => $amount,
-                'fallowp_unique_id'    => $this->uniqidgenrate(),
-                'due_date'             => $request->due_date,
-                // 'is_panding'           => $request->is_panding ?? 0,
-                'is_panding'           =>  0,
-
-                'panding'              => $pending,
-            ]);
-
-            // Convert to object for mail
-            $studentdata = (object)[
-                'name'  => $name,
-                'email' => $email,
-            ];
-
-            //$attachmentPath = public_path('frontend/studentPraposel.pdf');
-            //$attachmentName = 'studentPraposel.pdf';
-
-
-            Mail::to($studentdata->email)->send(new StudentPraposelMail($studentdata));
-
-                  // SEND EMAIL  
-                 //Mail::mailer('bravo')
-                //->to($studentdata->email)
-              //->send(new StudentPraposelMail($studentdata, $attachmentPath, $attachmentName));
-             // Create Payment
-
-            Payment::create([
-                'payment_id'        => $payments->id,
-                'payment_method'    => $request->paymentMode,
-                'currency'          => null,
-                'fallowp_unique_id' => $payments->fallowp_unique_id,
-                'customer_name'     => $name,
-                'user_id'           => $request->student_id,
-                'customer_email'    => $email,
-                'amount'            => $amount,
-                'payment_status'    => 'success',
-                'json_response'     => null,
-            ]);
-        }
-
-         //============== FOLLOW-UP SAVE ===================
-         $data = [
-            'student_id'          => $request->student_id,
-            'status'              => $request->lead_status,
-            'paymentType'         => $request->paymentType,
-            'paymentTypeRemarks'  => $request->paymentTypeRemarks,
-            'paymentMode'         => $request->paymentMode,
-            'paymentModeRemarks'  => $request->paymentModeRemarks,
-            'intake'              => $request->intake,
-            'intake_year'         => $request->intake_year,
-            'user_id'             => Auth::user()->id,
-            'comment'             => $request->comment,
-            'next_calling_date'   => $request->next_calling_date,
-            'amount'              => $request->amount,
-            'fallowp_unique_id'   => isset($payments) ? $payments->fallowp_unique_id : $uniqueId,
-            'bankName'            => $request->bankName,
-            'accountNo'           => $request->accountNo,
-            'ifscCode'            => $request->ifscCode,
-            'sub_service'         => isset($request->sub_service) ? implode(',', $request->sub_service) : null,
-            'is_discount'         => $request->is_discount ?? 0,
-            'discount'            => $request->discount ?? 0,
-            'created_at'          => now(),
-            'due_date'            => $request->due_date ?? 0,
-            // 'is_panding'          => $request->is_panding ?? 0,
-              'is_panding'          => 0,
-            'panding'             => $request->panding ?? 0,
-        ];
+        // Everything that must be atomic: the follow-up itself must never be lost just
+        // because a mail send fails afterwards, so all DB writes commit first and the
+        // mail (which can legitimately fail — SMTP down, bad address, etc.) is sent
+        // after commit, in its own try/catch, below.
+        $onlineMail = null;   // ['to' => ..., 'data' => [...]] — Online payment-link email to send after commit
+        $offlineMail = null;  // ['to' => ..., 'data' => (object)[...]] — Cash/Cheque/Bank receipt email to send after commit
+        $paymentsLink = null; // the PaymentsLink row created in this request, if any
 
         try {
             DB::beginTransaction();
+
+            // ============== ONLINE PAYMENT ===================
+            if ($request->paymentMode == 'Online') {
+                $paymentType = $request->paymentType;
+                $paymentMode = $request->payment_mode;
+                $token       = $this->generateToken();
+
+                $studentdata = StudentByAgent::select('email', 'name')
+                    ->where('id', $request->student_id)
+                    ->first();
+
+                $discount = $request->discount ?? 0;
+                $pending  = $request->panding ?? 0;
+                $amount   = $request->amount - $discount - $pending;
+
+                $paymentsLink = PaymentsLink::create([
+                    'token'                => $token,
+                    'app_id'              => $request->student_id,
+                    'user_id'              => $request->student_id,
+                    'email'                => $studentdata->email,
+                    'payment_type'         => $paymentType,
+                    'sub_service'          => isset($request->sub_service) ? implode(',', $request->sub_service) : null,
+                    'is_discount'          => $request->is_discount ?? 0,
+                    'discount'             => $discount,
+                    'payment_type_remarks' => "",
+                    'payment_mode'         => $paymentMode,
+                    'payment_mode_remarks' => "",
+                    'amount'               => $amount,
+                    'expired_in'           => date('Y-m-d H:i:s', strtotime('+ 10 days')),
+                    'fallowp_unique_id'    => $uniqueId,
+                    'due_date'             => $request->due_date ?? 0,
+                    'is_panding'           => 0,
+                    'panding'              => $pending,
+                    'master_service'       => $paymentMode,
+                ]);
+
+                $onlineMail = [
+                    'to' => $studentdata->email,
+                    'data' => [
+                        'name'         => $studentdata->name,
+                        'payment_link' => url('/pay-now/c?token=' . $token),
+                        'amount'       => ($amount * 3 / 100) + $amount,
+                    ],
+                ];
+            }
+
+            // Update lead follow-up data
+            StudentByAgent::where('id', $request->student_id)->update([
+                'next_calling_date'       => $request->next_calling_date,
+                'lead_status'             => $request->lead_status,
+                'intake'                  => $request->intake,
+                'intake_year'             => $request->intake_year,
+                'student_comment'         => $request->comment,
+                'follow_up_delay_minutes' => $followupMinutes,
+                'follow_up_delay_text'    => $followupText,
+                'updated_at'              => now(),
+            ]);
+
+            // ============== CASH / CHEQUE / BANK PAYMENT (collected already, not a link to deliver) ===================
+            if (in_array($request->paymentMode, ['Cash', 'Cheque', 'Bank'])) {
+                $discount = $request->discount ?? 0;
+                $pending  = $request->panding ?? 0;
+                $amount   = $request->amount - $discount - $pending;
+
+                $email = StudentByAgent::where('id', $request->student_id)->value('email');
+                $name  = StudentByAgent::where('id', $request->student_id)->value('name');
+
+                $paymentsLink = PaymentsLink::create([
+                    'token'                => $this->generateToken(),
+                    'user_id'              => $request->student_id,
+                    'app_id'              => $request->student_id,
+                    'email'                => $email,
+                    'payment_type'         => $request->payment_type,
+                    'sub_service'          => isset($request->sub_service) ? implode(',', $request->sub_service) : null,
+                    'is_discount'          => $request->is_discount ?? 0,
+                    'discount'             => $discount,
+                    'payment_type_remarks' => "",
+                    'payment_mode'         => $request->paymentMode,
+                    'master_service'       => $request->paymentType,
+                    'payment_mode_remarks' => "",
+                    'amount'               => $amount,
+                    'fallowp_unique_id'    => $this->uniqidgenrate(),
+                    'due_date'             => $request->due_date,
+                    'is_panding'           => 0,
+                    'panding'              => $pending,
+                    'link_status'          => 'paid',
+                    'link_sent_at'          => now(),
+                ]);
+
+                Payment::create([
+                    'payment_id'        => $paymentsLink->id,
+                    'payment_method'    => $request->paymentMode,
+                    'currency'          => null,
+                    'fallowp_unique_id' => $paymentsLink->fallowp_unique_id,
+                    'customer_name'     => $name,
+                    'user_id'           => $request->student_id,
+                    'customer_email'    => $email,
+                    'amount'            => $amount,
+                    'payment_status'    => 'success',
+                    'json_response'     => null,
+                ]);
+
+                $offlineMail = ['to' => $email, 'data' => (object) ['name' => $name, 'email' => $email]];
+            }
+
+            //============== FOLLOW-UP SAVE ===================
+            $data = [
+                'student_id'          => $request->student_id,
+                'status'              => $request->lead_status,
+                'paymentType'         => $request->paymentType,
+                'paymentTypeRemarks'  => $request->paymentTypeRemarks,
+                'paymentMode'         => $request->paymentMode,
+                'paymentModeRemarks'  => $request->paymentModeRemarks,
+                'intake'              => $request->intake,
+                'intake_year'         => $request->intake_year,
+                'user_id'             => Auth::user()->id,
+                'comment'             => $request->comment,
+                'next_calling_date'   => $request->next_calling_date,
+                'amount'              => $request->amount,
+                'fallowp_unique_id'   => $paymentsLink?->fallowp_unique_id ?? $uniqueId,
+                'bankName'            => $request->bankName,
+                'accountNo'           => $request->accountNo,
+                'ifscCode'            => $request->ifscCode,
+                'sub_service'         => isset($request->sub_service) ? implode(',', $request->sub_service) : null,
+                'is_discount'         => $request->is_discount ?? 0,
+                'discount'            => $request->discount ?? 0,
+                'created_at'          => now(),
+                'due_date'            => $request->due_date ?? 0,
+                'is_panding'          => 0,
+                'panding'             => $request->panding ?? 0,
+            ];
             DB::table('user_follow_up')->insert($data);
+
             DB::commit();
-            return response()->json(['message' => 'Data Submitted Successfully']);
         } catch (\Exception $e) {
             DB::rollBack();
             \Log::error('Follow up save error: ' . $e->getMessage(), ['request' => $request->all()]);
             return response()->json(['message' => 'Server error saving follow up'], 500);
         }
+
+        // Everything above is committed. A mail failure from here on must never look
+        // like the follow-up/payment failed to save — it only flips the link's status.
+        $linkFailed = false;
+
+        if ($onlineMail) {
+            try {
+                Mail::mailer('bravo')->to($onlineMail['to'])->send(new PaymentLinkEmail($onlineMail['data']));
+                $paymentsLink->forceFill([
+                    'link_status'  => 'sent',
+                    'link_sent_at' => now(),
+                    'link_channel' => 'email',
+                    'link_error'   => null,
+                ])->save();
+            } catch (\Throwable $e) {
+                \Log::error('Payment link email failed: ' . $e->getMessage(), ['payments_link_id' => $paymentsLink->id]);
+                $paymentsLink->forceFill([
+                    'link_status' => 'failed',
+                    'link_error'  => $e->getMessage(),
+                ])->save();
+                $linkFailed = true;
+            }
+        }
+
+        if ($offlineMail) {
+            try {
+                Mail::to($offlineMail['to'])->send(new StudentPraposelMail($offlineMail['data']));
+            } catch (\Throwable $e) {
+                // Payment is already recorded as paid above; a receipt-email failure
+                // doesn't change that, so link_status stays 'paid' — just log it.
+                \Log::error('Payment receipt email failed: ' . $e->getMessage(), ['payments_link_id' => $paymentsLink?->id]);
+            }
+        }
+
+        return response()->json([
+            'message' => $linkFailed
+                ? 'Follow-up saved. The payment link failed to send — resend it from the Payments tab.'
+                : 'Data Submitted Successfully',
+            'link_failed' => $linkFailed,
+        ]);
     }
 
 
