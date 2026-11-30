@@ -510,7 +510,7 @@ class LeadsManageCotroller extends Controller
         return $lead_list;
     }
 
-    public function lead_list(Request $request, $export = null)
+    public function lead_list(Request $request, $action = null)
     {
         ini_set('memory_limit', '1024M');
         set_time_limit(0);
@@ -518,70 +518,94 @@ class LeadsManageCotroller extends Controller
         $lead_list = $this->filterLeads($request);
 
         if ($request->has('export')) {
-
             return Excel::download(
                 new LeadExport($lead_list),
                 'leads.xlsx'
             );
         }
 
-        /*
-    |--------------------------------------------------------------------------
-    | PAGINATION
-    |--------------------------------------------------------------------------
-    */
+        $lead_list = $lead_list
+            ->with(['lead_status_data', 'assigned_to_user', 'added_by_user'])
+            ->paginate(20)
+            ->withQueryString();
 
-        $lead_list = $lead_list->paginate(20);
+        // Per-row "Link failed" badge — cheap because it's scoped to just the 20 ids on
+        // this page, not the whole table.
+        $failedLinkLeadIds = PaymentsLink::where('link_status', 'failed')
+            ->whereIn('user_id', $lead_list->pluck('id'))
+            ->pluck('user_id')
+            ->unique();
+        $lead_list->getCollection()->transform(function ($lead) use ($failedLinkLeadIds) {
+            $lead->link_failed = $failedLinkLeadIds->contains($lead->id);
+            return $lead;
+        });
 
-        /*
-    |--------------------------------------------------------------------------
-    | OTHER DATA
-    |--------------------------------------------------------------------------
-    */
+        $viewData = array_merge(
+            ['lead_list' => $lead_list, 'chipCounts' => $this->leadListChipCounts(Auth::user())],
+            $this->leadListFilterOptions()
+        );
 
-        $countries = Country::where('is_active', 1)->get();
-
-        $lead_status = MasterLeadStatus::get();
-
-        if (Auth::user()->hasRole('Administrator')) {
-
-            $sub_agents = User::where('admin_type', 'sub_agent')
-                ->select('id', 'email', 'name')
-                ->where('is_active', 1)
-                ->get();
-
-            $agents = User::where('admin_type', 'agent')
-                ->select('id', 'email', 'name')
-                ->where('is_active', 1)
-                ->get();
-        } else {
-
-            $sub_agents = User::where('admin_type', 'sub_agent')
-                ->select('id', 'email', 'name')
-                ->where('added_by', Auth::id())
-                ->where('is_active', 1)
-                ->get();
-
-            $agents = User::where('admin_type', 'agent')
-                ->select('id', 'email', 'name')
-                ->where('added_by', Auth::id())
-                ->where('is_active', 1)
-                ->get();
+        // AJAX fragment for the list itself — same existing leads-lists/{action?} route,
+        // not a new top-level page (GET /admin/leads-lists/data).
+        if ($action === 'data') {
+            return view('admin.leads.partials.lead-list-table', $viewData);
         }
 
-        $source = Source::select('name', 'id')->get();
+        return view('admin.leads.lead-list', $viewData);
+    }
 
-        return view(
-            'admin.leads.lead-list',
-            compact(
-                'lead_list',
-                'agents',
-                'countries',
-                'lead_status',
-                'sub_agents',
-                'source'
-            )
-        );
+    private function leadListFilterOptions(): array
+    {
+        $isAdmin = Auth::user()->hasRole('Administrator');
+
+        return [
+            'countries' => Country::where('is_active', 1)->get(),
+            'lead_status' => MasterLeadStatus::get(),
+            'source' => Source::select('name', 'id')->get(),
+            'sub_agents' => $isAdmin
+                ? User::where('admin_type', 'sub_agent')->select('id', 'email', 'name')->where('is_active', 1)->get()
+                : User::where('admin_type', 'sub_agent')->select('id', 'email', 'name')->where('added_by', Auth::id())->where('is_active', 1)->get(),
+            'agents' => $isAdmin
+                ? User::where('admin_type', 'agent')->select('id', 'email', 'name')->where('is_active', 1)->get()
+                : User::where('admin_type', 'agent')->select('id', 'email', 'name')->where('added_by', Auth::id())->where('is_active', 1)->get(),
+        ];
+    }
+
+    /**
+     * Chip counts for the list header: All, Pending, Upcoming, Missed, Profile created,
+     * No profile, Link failed, then each status — same scope/definitions as the
+     * dashboard tiles, so a chip's count always equals clicking into it.
+     */
+    private function leadListChipCounts($user): array
+    {
+        $base = StudentByAgent::visibleTo($user);
+        $now = now()->toDateTimeString();
+
+        $agg = (clone $base)->selectRaw(
+            'SUM(CASE WHEN assigned_to IS NULL THEN 1 ELSE 0 END) as pending,
+             SUM(CASE WHEN next_calling_date > ? AND lead_status NOT IN (5,7) THEN 1 ELSE 0 END) as upcoming,
+             SUM(CASE WHEN next_calling_date < ? AND lead_status NOT IN (5,7) THEN 1 ELSE 0 END) as missed,
+             SUM(CASE WHEN student_user_id IS NOT NULL THEN 1 ELSE 0 END) as profile_created,
+             SUM(CASE WHEN student_user_id IS NULL THEN 1 ELSE 0 END) as no_profile',
+            [$now, $now]
+        )->first();
+
+        $byStatus = (clone $base)->selectRaw('lead_status, COUNT(*) as cnt')->groupBy('lead_status')->pluck('cnt', 'lead_status');
+
+        $linkFailed = PaymentsLink::where('link_status', 'failed')
+            ->whereIn('user_id', (clone $base)->select('id'))
+            ->count();
+
+        return [
+            'all' => (int) $byStatus->sum(),
+            'pending' => (int) $agg->pending,
+            'upcoming' => (int) $agg->upcoming,
+            'missed' => (int) $agg->missed,
+            'profile_created' => (int) $agg->profile_created,
+            'no_profile' => (int) $agg->no_profile,
+            'link_failed' => $linkFailed,
+            'by_status' => $byStatus,
+        ];
     }
 
 
