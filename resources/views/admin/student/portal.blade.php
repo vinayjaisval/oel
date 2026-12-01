@@ -42,10 +42,7 @@
         @if (session()->has('admin_user'))
             <a href="{{ route('revert_to_admin') }}">Revert to Admin</a>
         @endif
-        <form method="POST" action="{{ route('logout') }}">
-            @csrf
-            <button class="student-logout" type="submit">Log out</button>
-        </form>
+        <a href="{{ route('logout') }}">Log out</a>
     </nav>
     <button type="button" class="student-backdrop" aria-label="Close menu" tabindex="-1" hidden></button>
     <div class="student-main">

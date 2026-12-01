@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Support\StudentDocumentFile;
 use App\Support\StudentDocumentUploads;
+use App\Support\StudentEducation;
+use App\Support\StudentTestScores;
 
 use App\Models\{
     Country,
@@ -334,7 +336,11 @@ class StudentController extends Controller
         $eng_prof_level = EngProficiencyLevel::where('status', 1)->get();
         $education_history = DB::table('education_history')->where('student_id', $about_student->id)->first();
         $about_student->ielts_waiver = $about_student->ielts_waiver ?? null;
-        return view('admin.student.edit_student', compact('education_history', 'eng_prof_level', 'about_student', 'student_document', 'all_subject', 'gmat', 'test_score', 'countries', 'progLabel', 'student_attendence', 'additional_qualification'));
+        $educationCards = app(StudentEducation::class)->cards();
+        $educationSublevels = ProgramSubLevel::whereIn('id', array_keys(StudentEducation::PATHS))->get()->keyBy('id');
+        $gradingSchemes = DB::table('grading_scheme')->get();
+        $documentNames = Documents::orderBy('id')->pluck('name', 'id');
+        return view('admin.student.edit_student', compact('education_history', 'eng_prof_level', 'about_student', 'student_document', 'all_subject', 'gmat', 'test_score', 'countries', 'progLabel', 'student_attendence', 'additional_qualification', 'educationCards', 'educationSublevels', 'gradingSchemes', 'documentNames'));
     }
 
     public function store_student(Request $request)
@@ -347,15 +353,28 @@ class StudentController extends Controller
             abort(404);
         }
         Cache::forget("apply_program_personalization_{$student_id}");
-        $student = Student::where('user_id', $student_id)->first();
+        $student = Student::where('user_id', $student_id)->firstOrFail();
         if ($request->tab1) {
+            $india = (int) $request->country_id === 101;
+            $today = now()->startOfDay();
             $validator = Validator::make($request->all(), [
-                'email' => 'unique:users,email,' . $student_id,
-                'first_name' => 'required|max:2000',
-                'last_name' => 'required|max:2000',
+                'email' => 'required|email|max:255|unique:users,email,' . $student_id,
+                'first_name' => 'required|string|max:2000',
+                'last_name' => 'required|string|max:2000',
                 'gender' => 'required',
-                'passport_number' => 'nullable|regex:/^[a-zA-Z0-9]*$/|max:12',
-                'dob' => 'required',
+                'passport_number' => [
+                    'nullable', 'required_if:passport_status,I have',
+                    $india ? 'regex:/^[A-Za-z][0-9]{7}$/' : 'regex:/^[A-Za-z0-9]{6,9}$/',
+                ],
+                'passport_expiry' => 'nullable|date_format:Y-m-d|after_or_equal:today',
+                'dob' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.$today->copy()->subYears(15)->toDateString(),
+                    'after:'.$today->copy()->subYears(71)->toDateString()],
+                'country_id' => 'required|integer|exists:country,id',
+                'city' => 'required|string|max:255',
+                'zip' => $india ? 'required|regex:/^[1-9][0-9]{5}$/' : 'nullable|string|max:40',
+            ], [
+                'dob.before_or_equal' => 'You must be between 15 and 70 years old.',
+                'dob.after' => 'You must be between 15 and 70 years old.',
             ]);
             if ($validator->fails()) {
                 return response()->json(['status' => false, 'errors' => $validator->errors()], 422);
@@ -412,6 +431,10 @@ class StudentController extends Controller
                 ]);
             return response()->json(['success' => 'Data Submitted Successfully']);
         } elseif ($request->tab2) {
+            if ($request->has('schools')) {
+                app(StudentEducation::class)->save($student->id, $request);
+                return response()->json(['status' => true, 'success' => 'Education saved']);
+            }
             $validator = Validator::make($request->all(), [
                 'education_level_id' => 'required',
                 'program_sub_level'=>'required',
@@ -525,6 +548,22 @@ class StudentController extends Controller
 
     public function update_attendended_school(Request $request)
     {
+        if ($request->filled('school_attended_id')) {
+            $query = $this->ownedStudentRows('school_attended')->where('id', $request->input('school_attended_id'));
+            abort_unless($query->exists(), 404);
+            $fields = $request->validate([
+                'name' => 'required|string|max:255',
+                'lead_documents_id' => 'required|integer|exists:documents,id',
+                'board_university' => 'nullable|string|max:255',
+                'degree_awarded' => 'nullable|string|max:255',
+            ]);
+            $fields['documents'] = $fields['lead_documents_id'];
+            unset($fields['lead_documents_id']);
+            $query->update($fields);
+
+            return response()->json(['status' => true, 'success' => 'School saved']);
+        }
+
         $user_id = Auth::user()->id;
         Cache::forget("apply_program_personalization_{$user_id}");
         $student = DB::table('student')->select('id')->where('user_id', $user_id)->first();
@@ -639,6 +678,7 @@ class StudentController extends Controller
         $scores = AdditionalQualification::where('student_id', $student_id)->where('type', 'GRE');
         $id = $request->route('id');
         $test_score = $id === null ? $scores->first() : $scores->whereKey($id)->firstOrFail();
+        app(StudentTestScores::class)->validateAdditional($request, 'result_receive', 'GRE', $student_id, $test_score?->id);
         if ($request->result_receive == 0) {
             $dataToUpdate = [
                 'student_id' => $student_id,
@@ -698,6 +738,7 @@ class StudentController extends Controller
         $scores = AdditionalQualification::where('student_id', $student_id)->where('type', 'GMAT');
         $id = $request->route('id');
         $test_score = $id === null ? $scores->first() : $scores->whereKey($id)->firstOrFail();
+        app(StudentTestScores::class)->validateAdditional($request, 'gmat_result_receive', 'GMAT', $student_id, $test_score?->id);
         if ($request->gmat_result_receive == 0) {
             $dataToUpdate = [
                 'student_id' => $student_id,
@@ -786,20 +827,8 @@ class StudentController extends Controller
             $this->ownedStudentRow('test_scores', $request->route('id'));
         }
 
-        if ((isset($request->eng_prof_level_result) && $request->eng_prof_level_result == 1) || (isset($request->eng_prof_level_result) && $request->ielts_waiver == 0)) {
-            $validator = Validator::make($request->all(), [
-                'exam_date' => 'required_without:exam_date_edit',
-                'type' => 'required_without:type_edit',
-                'listening_score' => 'required_without:listening_score_edit',
-                'reading_score' => 'required_without:reading_score_edit',
-                'writing_score' => 'required_without:writing_score_edit',
-                'speaking_score' => 'required_without:speaking_score_edit',
-                'total_score' => 'required_without:total_score_edit',
-            ]);
-            if ($validator->fails()) {
-                return response()->json(['status' => false, 'errors' => $validator->errors()], 422);
-            }
-        }
+        $studentId = $this->currentStudentId();
+        app(StudentTestScores::class)->validateEnglish($request, $studentId, $test_score ?? null);
         if ($request->update_test_score) {
             if ($request->hasFile('exam_document_edit')) {
                 $file = $request->file('exam_document_edit');
@@ -838,79 +867,33 @@ class StudentController extends Controller
             'ielts_waiver' => $request->ielts_waiver
         ]);
         $student_id = $student->id;
-        $test_score = DB::table('test_scores')
-            ->where('student_id', $student_id)
-            ->where('type', $request->type)
-            ->first();
-
-        if ($test_score == null) {
-            if ($request->hasFile('exam_document')) {
-                $file = $request->file('exam_document');
-                $filename = time() . '_' . $file->getClientOriginalName();
-                $exam_document = 'imagesapi/' . $filename;
-                $file->move(public_path('imagesapi/'), $filename);
-                if ($test_score && $test_score->exam_document) {
-                    $old_image_path = StudentDocumentFile::path($test_score->exam_document);
-                    if ($old_image_path !== null) {
-                        unlink($old_image_path);
-                    }
-                }
-            }
-            DB::table('test_scores')
-                ->insert([
-                    'student_id' => $student_id,
-                    'type' => $request->type,
-                    'exam_date' => $request->exam_date,
-                    'eng_prof_level_result' => $request->eng_prof_level_result,
-                    'exam_document' => $exam_document ?? null,
-                    'listening_score' => $request->listening_score,
-                    'writing_score' => $request->writing_score,
-                    'reading_score' => $request->reading_score,
-                    'speaking_score' => $request->speaking_score,
-                    'average_score' => $request->average_score,
-                    'ielts_waiver'=>$request->ielts_waiver,
-                    'english_marks_check'=>$request->english_marks_check,
-                    'english_marks'=>$request->english_marks,
-                    'total_score' => $request->total_score,
-                    'moi'=>$request->moi
-                ]);
-
-            return response()->json(['status' => true, 'success' => 'Data inserted Successfully']);
-        } else {
-            if ($request->hasFile('exam_document')) {
-                $file = $request->file('exam_document');
-                $filename = time() . '_' . $file->getClientOriginalName();
-                $exam_document = 'imagesapi/' . $filename;
-                $file->move(public_path('imagesapi/'), $filename);
-                if ($test_score && $test_score->exam_document) {
-                    $old_image_path = StudentDocumentFile::path($test_score->exam_document);
-                    if ($old_image_path !== null) {
-                        unlink($old_image_path);
-                    }
-                }
-            }
-            DB::table('test_scores')
-                ->WHERE('student_id', $student_id)
-                ->where('type', $request->type)
-                ->update([
-                    'student_id' => $student_id,
-                    'type' => $request->type,
-                    'exam_date' => $request->exam_date,
-                    ...(isset($exam_document) ? ['exam_document' => $exam_document] : []),
-                    'eng_prof_level_result' => $request->eng_prof_level_result,
-                    'listening_score' => $request->listening_score,
-                    'writing_score' => $request->writing_score,
-                    'reading_score' => $request->reading_score,
-                    'speaking_score' => $request->speaking_score,
-                    'average_score' => $request->average_score,
-                    'ielts_waiver'=>$request->ielts_waiver,
-                    'english_marks_check'=>$request->english_marks_check,
-                    'english_marks'=>$request->english_marks,
-                    'total_score' => $request->total_score,
-                    'moi'=>$request->moi
-                ]);
-            return response()->json(['status' => true, 'success' => 'Data inserted Successfully']);
+        $examDocument = null;
+        if ($request->hasFile('exam_document')) {
+            $file = $request->file('exam_document');
+            $filename = time().'_'.$file->getClientOriginalName();
+            $file->move(public_path('imagesapi'), $filename);
+            $examDocument = 'imagesapi/'.$filename;
         }
+
+        DB::table('test_scores')->insert([
+            'student_id' => $student_id,
+            'type' => $request->type ?? ($request->boolean('ielts_waiver') ? 'IELTS WAIVERS' : null),
+            'exam_date' => $request->exam_date,
+            'eng_prof_level_result' => $request->eng_prof_level_result,
+            'exam_document' => $examDocument,
+            'listening_score' => $request->listening_score,
+            'writing_score' => $request->writing_score,
+            'reading_score' => $request->reading_score,
+            'speaking_score' => $request->speaking_score,
+            'average_score' => $request->average_score,
+            'total_score' => $request->total_score,
+            'ielts_waiver' => $request->ielts_waiver,
+            'english_marks_check' => $request->english_marks_check,
+            'english_marks' => $request->english_marks,
+            'moi' => $request->moi,
+        ]);
+
+        return response()->json(['status' => true, 'success' => 'Data inserted Successfully']);
     }
 
     public function fetch_eng_prof_level_score(Request $request)

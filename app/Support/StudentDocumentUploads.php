@@ -151,7 +151,8 @@ class StudentDocumentUploads
 
         foreach (self::CERTIFICATES as [$name, $canonical, $aliases]) {
             if ($canonical === null) {
-                $canonical = DB::table('documents')->where('name', $aliases[0])->value('id');
+                $canonical = DB::table('documents')->where('name', $aliases[0])
+                    ->where('program_level_id', $name === 'Diploma' ? 1 : 3)->orderBy('id')->value('id');
                 if ($canonical !== null) $aliases[] = (string) $canonical;
             }
             if (in_array($type, $aliases, true) && $canonical !== null) {
@@ -161,7 +162,7 @@ class StudentDocumentUploads
 
         $lookup = ctype_digit($type) ? DB::table('documents')->where('id', $type)->value('name') : null;
         if ($lookup !== null) {
-            return [$type, $lookup, 1, [$type, $lookup]];
+            return [$type, $lookup, 10, [$type, $lookup]];
         }
 
         $legacy = [

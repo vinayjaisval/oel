@@ -163,6 +163,9 @@ class StudentPortalHardeningTest extends TestCase
         DB::statement('CREATE TABLE program (id INTEGER PRIMARY KEY)');
         DB::statement('CREATE TABLE eng_proficiency_levels (id INTEGER PRIMARY KEY, status INTEGER)');
         DB::statement('CREATE TABLE education_history (id INTEGER PRIMARY KEY, student_id INTEGER)');
+        DB::statement('CREATE TABLE documents (id INTEGER PRIMARY KEY, name TEXT, program_level_id INTEGER)');
+        DB::statement('CREATE TABLE program_sub_levels (id INTEGER PRIMARY KEY)');
+        DB::statement('CREATE TABLE grading_scheme (id INTEGER PRIMARY KEY)');
         DB::table('student_documents')->insert([
             ['id' => 1, 'student_id' => 51],
             ['id' => 2, 'student_id' => 7],
@@ -267,7 +270,7 @@ class StudentPortalHardeningTest extends TestCase
         foreach (['document_type', 'file_type', 'file_client_name', 'image_name', 'file_hash', 'doc_label'] as $column) {
             DB::statement("ALTER TABLE student_documents ADD COLUMN {$column} TEXT");
         }
-        DB::statement('CREATE TABLE documents (id INTEGER PRIMARY KEY, name TEXT)');
+        DB::statement('CREATE TABLE documents (id INTEGER PRIMARY KEY, name TEXT, program_level_id INTEGER)');
 
         $upload = function ($type, $contents, $name = 'sample.pdf', $label = null) {
             return $this->post('/student/store-profile', [
@@ -294,6 +297,65 @@ class StudentPortalHardeningTest extends TestCase
                 if ($path !== null) unlink($path);
             }
         }
+    }
+
+    public function test_education_keeps_other_schools_and_updates_legacy_certificate_ids_to_canonical_ids(): void
+    {
+        DB::statement('CREATE TABLE education_history (student_id INTEGER, education_level_id INTEGER, program_sub_level TEXT)');
+        DB::statement('CREATE TABLE program_sub_levels (id INTEGER PRIMARY KEY, program_id INTEGER)');
+        DB::statement('CREATE TABLE documents (id INTEGER PRIMARY KEY, name TEXT, program_level_id INTEGER)');
+        DB::statement('CREATE TABLE grading_scheme (id INTEGER PRIMARY KEY)');
+        DB::statement('ALTER TABLE student_documents ADD COLUMN document_type TEXT');
+        foreach (['documents', 'education_level_id', 'name', 'board_university', 'attended_from', 'attended_to',
+            'grading_scheme_id', 'max_score', 'grading_average'] as $column) {
+            DB::statement("ALTER TABLE school_attended ADD COLUMN {$column} TEXT");
+        }
+        DB::table('program_sub_levels')->insert(['id' => 13, 'program_id' => 4]);
+        DB::table('grading_scheme')->insert(['id' => 1]);
+        DB::table('student_documents')->insert([
+            ['student_id' => 51, 'document_type' => '73'],
+            ['student_id' => 51, 'document_type' => '2'],
+        ]);
+        DB::table('school_attended')->insert([
+            ['id' => 1, 'student_id' => 51, 'documents' => '73'],
+            ['id' => 2, 'student_id' => 51, 'documents' => '1'],
+        ]);
+        $record = [
+            'name' => 'Example School', 'board_university' => 'State Board', 'attended_from' => '2018-06-01',
+            'attended_to' => '2019-05-01', 'grading_scheme_id' => 1, 'max_score' => 100, 'grading_average' => 80,
+        ];
+        $request = ['tab2' => 1, 'education_level_id' => 4, 'program_sub_level' => [13],
+            'schools' => ['10' => $record, '12' => array_replace($record, ['attended_from' => '2019-06-01', 'attended_to' => '2021-05-01'])]];
+
+        $this->postJson('/student/store-profile', $request)->assertOk();
+        $this->assertDatabaseHas('school_attended', ['id' => 1, 'documents' => '3']);
+        $this->assertDatabaseHas('school_attended', ['id' => 2, 'documents' => '1']);
+        $this->assertDatabaseHas('school_attended', ['student_id' => 51, 'documents' => '14']);
+        $this->assertDatabaseHas('education_history', ['student_id' => 51, 'program_sub_level' => '13']);
+
+        $request['schools']['12']['attended_from'] = '2018-01-01';
+        $this->postJson('/student/store-profile', $request)->assertUnprocessable()
+            ->assertJsonValidationErrors('schools.12.attended_from');
+    }
+
+    public function test_personal_and_test_score_validation_rejects_invalid_values(): void
+    {
+        DB::statement('CREATE TABLE country (id INTEGER PRIMARY KEY)');
+        DB::statement('CREATE TABLE users (id INTEGER PRIMARY KEY, email TEXT)');
+        DB::statement('CREATE TABLE eng_proficiency_levels (id INTEGER PRIMARY KEY, name TEXT)');
+        DB::table('country')->insert(['id' => 101]);
+        DB::table('eng_proficiency_levels')->insert(['id' => 2, 'name' => 'IELTS']);
+
+        $this->postJson('/student/store-profile', [
+            'tab1' => 1, 'first_name' => '', 'last_name' => 'Student', 'email' => 'student@example.test',
+            'gender' => 'Female', 'passport_status' => 'I have', 'passport_number' => '11111111',
+            'dob' => '2020-01-01', 'country_id' => 101, 'city' => 'Pune', 'zip' => '012345',
+        ])->assertUnprocessable()->assertJsonValidationErrors(['first_name', 'passport_number', 'dob', 'zip']);
+        $this->postJson('/student/update-test-score', [
+            'type' => 'IELTS', 'eng_prof_level_result' => 1, 'exam_date' => '2024-10-01',
+            'listening_score' => 9.2, 'reading_score' => 7.3, 'writing_score' => 7, 'speaking_score' => 7,
+            'total_score' => 7.5,
+        ])->assertUnprocessable()->assertJsonValidationErrors(['listening_score', 'reading_score']);
     }
 
     private function setRoles(User $user, string $name): void

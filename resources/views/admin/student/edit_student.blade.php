@@ -31,17 +31,17 @@
                                     href="#step1" id="step1-tab"   data-bs-toggle="tab" role="tab" aria-controls="step1"
                                     aria-selected="true"> 1 </a>
                                 <br>
-                                <span class="octicon octicon-light-bulb">General Information </span>
+                                <span class="octicon octicon-light-bulb">Personal</span>
                             </li>
                             <li class="nav-item flex-fill education_data" role="presentation" data-bs-toggle="tooltip"
-                                data-bs-placement="top" title="Educaton History">
+                                data-bs-placement="top" title="Education">
                                 <a class="nav-link rounded-circle mx-auto d-flex align-items-center justify-content-center"
                                     href="#step2" id="step2-tab"   data-bs-toggle="tab" role="tab" aria-controls="step2"
                                     aria-selected="false"> 2 </a>
                                 <br>
-                                <span class="octicon octicon-light-bulb">Educaton History</span>
+                                <span class="octicon octicon-light-bulb">Education</span>
                             </li>
-                            <li class="nav-item flex-fill experience" role="presentation" data-bs-toggle="tooltip"
+                            <li hidden class="nav-item flex-fill experience" role="presentation" data-bs-toggle="tooltip"
                                 data-bs-placement="top" title="Work Experience">
                                 <a class="nav-link rounded-circle mx-auto d-flex align-items-center justify-content-center"
                                     href="#step3" id="step3-tab"   data-bs-toggle="tab" role="tab" aria-controls="step3"
@@ -53,11 +53,11 @@
                                 data-bs-placement="top" title="Test Score">
                                 <a class="nav-link rounded-circle mx-auto d-flex align-items-center justify-content-center"
                                     href="#step4" id="step4-tab"    data-bs-toggle="tab" role="tab" aria-controls="step4"
-                                    aria-selected="false"> 4 </a>
+                                    aria-selected="false"> 3 </a>
                                 <br>
-                                <span class="octicon octicon-light-bulb">Test Score</span>
+                                <span class="octicon octicon-light-bulb">Test scores</span>
                             </li>
-                            <li class="nav-item flex-fill" role="presentation" data-bs-toggle="tooltip"
+                            <li hidden class="nav-item flex-fill" role="presentation" data-bs-toggle="tooltip"
                                 data-bs-placement="top" title="BackGround Information">
                                 <a class="nav-link rounded-circle mx-auto d-flex align-items-center justify-content-center"
                                     href="#step5" id="step5-tab"   data-bs-toggle="tab" role="tab" aria-controls="step5"
@@ -69,10 +69,10 @@
                                 data-bs-placement="top" title="Document">
                                 <a class="nav-link rounded-circle mx-auto d-flex align-items-center justify-content-center"
                                     href="#step6" id="step6-tab"   data-bs-toggle="tab" role="tab" aria-controls="step6"
-                                    aria-selected="false"> 6
+                                    aria-selected="false"> 4
                                 </a>
                                 <br>
-                                <span class="octicon octicon-light-bulb">Document</span>
+                                <span class="octicon octicon-light-bulb">Documents</span>
                             </li>
                         </ul>
                         <div class="tab-content" id="myTabContent">
@@ -84,9 +84,14 @@
                             <div class="tab-pane fade show active" role="tabpanel" id="step1"
                                 aria-labelledby="step1-tab">
                                 <div class="mb-4">
-                                    <h5>General Information</h5>
+                                    <h5>Personal</h5>
+                                </div>
+                                <div class="fnav mb-3">
+                                    <button type="button" class="btn sm" data-supplemental-step="3">Work experience</button>
+                                    <button type="button" class="btn sm" data-supplemental-step="5">Background</button>
                                 </div>
                                 <form>
+                                    <div class="note n-bad mb-3" data-step-errors role="alert" hidden></div>
                                     <div class="row">
                                         <div class="col-4">
                                             <div class="form-floating">
@@ -182,10 +187,10 @@
                                                         I have</option>
                                                     <option value="I do not have"
                                                         {{ ($about_student->passport_status ?? old('passport_status')) == 'I do not have' ? 'selected' : '' }}>
-                                                        I do not have</option>
+                                                        Not yet</option>
                                                     <option value="I have applied"
                                                         {{ ($about_student->passport_status ?? old('passport_status')) == 'I have applied' ? 'selected' : '' }}>
-                                                        I have applied</option>
+                                                        Applied</option>
                                                 </select>
                                                 <label for="lead-source" class="form-label">Passport Status</label>
                                                 <span class="text-danger passport_status"></span>
@@ -320,119 +325,8 @@
                                     </a>
                                 </div>
                             </div>
-                            <div class="tab-pane fade " role="tabpanel" id="step2" aria-labelledby="step2-tab">
-                                <div class="mb-4">
-                                    <h5>Education History</h5>
-                                </div>
-                                <form>
-                                    <div class="row">
-                                        <div class="col-6 mt-2">
-                                            <div class="form-floating">
-                                                <select class="form-control selected-country" name="pref_countries">
-                                                    <option value="">-- Select Country --</option>
-                                                    @foreach ($countries as $item)
-                                                        <option value="{{ $item->id }}"
-                                                        {{ (isset($about_student->pref_countries) &&  $about_student->pref_countries == $item->id) || (old('pref_countries') == $item->id) ? 'selected' : '' }}>
-                                                        {{ $item->name }}
-                                                        </option>
-                                                    @endforeach
-                                                </select>
-                                                <label for="lead-source text-danger" class="form-label">Country*</label>
-                                                <span class="text-danger pref_countries"></span>
-                                            </div>
-                                        </div>
-                                        <div class="col-6 mt-2">
-                                            <div class="form-floating">
-                                                <select class="form-control education_level_id" name="education_level_id"
-                                                    >
-                                                    <option value="">-- Highest Education Level--</option>
-                                                    @foreach ($progLabel as $item)
-                                                        <option value="{{ $item->id }}" {{ (isset($education_history->education_level_id) && $education_history->education_level_id == $item->id) ? 'selected' : '' }}>{{ $item->name }}</option>
-                                                    @endforeach
-                                                </select>
-                                                <label for="lead-source" class="form-label text-danger">Highest Education Level*</label>
-                                                <span class="text-danger education_level_id_error"></span>
-                                            </div>
-                                        </div>
-
-
-                                    </div>
-                                    <div class="col-12 m-2 program_sub_level">
-
-                                    </div>
-                                    <div class="col-12 m-2 program_sub_level_error">
-                                        <span class="text-danger program_sub_level_error"></span>
-                                    </div>
-
-                                    <div class="col-12 m-2">
-                                        <label> <input type="checkbox" name="graduated_recently" value="Yes">Graduated
-                                            from most recent school</label>
-                                    </div>
-                                </form>
-                                <div class="school-attended">
-
-                                </div>
-                                <div class="col-md-12 mt-2">
-                                    <div class="card-stretch-full">
-                                        <div class="card-header">
-                                            <div class="row">
-                                                <div class="col-md-6">
-                                                    <h4>Schools Attended</h4>
-                                                </div>
-                                                <div class="col-md-6 ">
-                                                     {{-- class="last_attended" --}}
-                                                    <div data-tour="search"
-                                                        data-bs-toggle="offcanvas" data-bs-target="#viewlead"
-                                                        aria-controls="viewlead"
-                                                        student-id="{{ $about_student->user_id ?? null }}">
-                                                        <button type="button" class="btn btn-primary float-end last_attended_school"
-                                                            aria-controls="exampleOffcanvas">
-                                                            Last Attended School <i
-                                                                class="las la-hands-helping"></i></button>
-                                                    </div>
-                                                </div>
-                                            </div>
-                                          </div>
-                                        <div class="card-body table-responsive">
-                                            <table class="table table-modern table-hover">
-                                                <thead>
-                                                    <tr>
-                                                        <th width="1"> SNo</th>
-                                                        <th>Documents</th>
-                                                        <th> Name</th>
-                                                        <th> Language</th>
-                                                        <th> AttendedFrom</th>
-                                                        <th> AttendedTo</th>
-                                                        <th> Degree</th>
-                                                        <th> DegreeOn</th>
-                                                        <th> Country</th>
-                                                        <th> Province</th>
-                                                        <th> City/Town</th>
-                                                        <th> Address</th>
-                                                        <th> Postal/Zip</th>
-                                                        <th> Grading Scheme</th>
-                                                        <th> Grading Score</th>
-                                                        <th> Edit </th>
-                                                        <th>Delete</th>
-                                                    </tr>
-                                                </thead>
-                                                @php
-                                                    $i = 1;
-                                                @endphp
-                                                <tbody class="last-attended-school">
-
-                                                </tbody>
-                                            </table>
-                                        </div>
-                                    </div>
-                                </div>
-                                <div class="d-flex float-end mt-3">
-                                    <a class="btn btn btn-warning previous px-5 mx-2"> Back</a>
-                                    <a class="btn btn btn-primary next school px-5">Continue
-                                        <span class="spinner-grow spinner-grow-sm d-none" role="status"
-                                            aria-hidden="true"></span>
-                                    </a>
-                                </div>
+                            <div class="tab-pane fade" role="tabpanel" id="step2" aria-labelledby="step2-tab">
+                                @include('admin.student.education-step')
                             </div>
                             <div class="tab-pane fade " role="tabpanel" id="step3" aria-labelledby="step3-tab">
                                 <div class="mb-4">
@@ -700,7 +594,13 @@
                                     <h5>Documents</h5>
                                 </div>
 
-                                <form id="document">
+                                <div class="dr">
+                                    <span class="ic" aria-hidden="true">?</span>
+                                    <div><div class="t">Education certificates</div><div class="m" data-certificate-summary>Upload certificates in each education card.</div></div>
+                                    <div class="a"><button class="btn sm" type="button" data-go-education>Manage in Education</button></div>
+                                </div>
+                                <p class="note n-warn mt-3" data-required-document-count role="status" hidden></p>
+                                <form id="document" class="mt-3">
                                     <div data-document-errors class="note n-bad" role="alert" hidden></div>
                                     <div class="fld mb-3" data-document-label hidden>
                                         <label for="document-label" class="req">Document name</label>
@@ -760,7 +660,7 @@
                                 <div class="d-flex float-end mt-4">
                                     <a class="btn btn-warning previous me-2 px-4">Previous</a>
                                     <a class="btn btn-primary documentForm px-5"><span class="spinner-grow spinner-grow-sm d-none"
-                                            role="status" aria-hidden="true"></span>Save</a>
+                                            role="status" aria-hidden="true"></span>Upload</a>
                                 </div>
                             </div>
                     </div>
@@ -787,6 +687,7 @@
                 <div class="card-stretch-full">
                     <div class="row g-4">
                         <form id="myForm">
+                            <input type="hidden" name="school_attended_id">
                             <div class="col-12 ">
                                 <div class="form-floating">
                                     <select class="form-control lead_documents_id" name="lead_documents_id"
@@ -1418,6 +1319,10 @@
     </div>
 @endsection
 @section('scripts')
+<script src="{{ asset('assets/js/student-education.js') }}?v={{ filemtime(public_path('assets/js/student-education.js')) }}"></script>
+<script>
+    window.initStudentEducation(document.querySelector('[data-education-editor]'));
+</script>
 <script>
     $(function () {
         const attendedFrom = document.getElementById('attended_from');
@@ -1731,28 +1636,32 @@
             //         }
             //     });
             // }
+            const stepOrder = { step1: 1, step2: 2, step4: 3, step6: 4 };
+            const showStep = oldId => bootstrap.Tab.getOrCreateInstance(document.getElementById('step' + oldId + '-tab')).show();
             function handleNext() {
-                const activeTab = $('.tab-pane.active');
-                const nextTab = activeTab.next('.tab-pane');
-                if (nextTab.length) {
-                    activeTab.removeClass('active');
-                    activeTab.removeClass('show');
-                    nextTab.addClass('active show');
-                    const nextTabLink = nextTab.attr('id') + '-tab';
-                    $('#' + nextTabLink).tab('show');
-                }
+                const active = $('#myTabContent > .tab-pane.active').attr('id');
+                const next = { step1: 2, step2: 4, step3: 1, step4: 6, step5: 1 }[active];
+                if (next) showStep(next);
             }
             function handlePrevious() {
-                const activeTab = $('.tab-pane.active');
-                const previousTab = activeTab.prev('.tab-pane');
-                if (previousTab.length) {
-                    activeTab.removeClass('active');
-                    activeTab.removeClass('show');
-                    previousTab.addClass('active show');
-                    const previousTabLink = previousTab.attr('id') + '-tab';
-                    $('#' + previousTabLink).tab('show');
-                }
+                const active = $('#myTabContent > .tab-pane.active').attr('id');
+                const previous = { step2: 1, step3: 1, step4: 2, step5: 1, step6: 4 }[active];
+                if (previous) showStep(previous);
             }
+            $('[data-supplemental-step]').on('click', function() {
+                showStep(this.dataset.supplementalStep);
+            });
+            $('#myTab [data-bs-toggle="tab"]').on('shown.bs.tab', function() {
+                if (stepOrder[this.getAttribute('aria-controls')]) {
+                    const url = new URL(location.href);
+                    url.searchParams.set('step', stepOrder[this.getAttribute('aria-controls')]);
+                    history.replaceState(null, '', url);
+                }
+            });
+            const requestedStep = Number(new URLSearchParams(location.search).get('step'));
+            const requestedTab = [null, 1, 2, 4, 6][requestedStep];
+            if (requestedTab && requestedTab !== 1) showStep(requestedTab);
+            $('[data-go-education]').on('click', () => showStep(2));
             $('.previous').on('click', handlePrevious);
             $('.skipform').on('click', function(event) {
                 handleNext();
@@ -1783,7 +1692,24 @@
                     var tableBody = $('.documents-data');
                     tableBody.empty();
                     var assetBaseUrl = "{{ asset('') }}/";
-                    $.each(response.student_documents_data.concat(response.documents), function(index, item) {
+                    const documents = response.student_documents_data.concat(response.documents);
+                    const types = documents.map(item => String(item.document_type));
+                    const hasPassport = @json((bool) ($about_student->passport_document ?? false)) || types.some(type => ['passport', '0', 'passport_document'].includes(type));
+                    const hasEnglish = types.some(type => ['english_scorecard', 'moi'].includes(type));
+                    const hasSop = types.includes('statement_of_purpose');
+                    const cards = [...document.querySelectorAll('[data-education-card]:not([hidden])')];
+                    const certificates = cards.map(card => ({
+                        title: card.dataset.cardTitle,
+                        present: !card.querySelector('[data-certificate-link]').hidden,
+                    }));
+                    const missing = [hasPassport, hasEnglish, hasSop, ...certificates.map(entry => entry.present)].filter(value => !value).length;
+                    const status = document.querySelector('[data-required-document-count]');
+                    status.textContent = missing ? missing + ' required document' + (missing === 1 ? '' : 's') + ' still missing.' : 'All required documents uploaded.';
+                    status.hidden = false;
+                    status.classList.toggle('n-warn', missing > 0);
+                    status.classList.toggle('n-ok', missing === 0);
+                    document.querySelector('[data-certificate-summary]').textContent = certificates.map(entry => entry.title + (entry.present ? ' ?' : ' ? missing')).join(' ? ') || 'Choose your highest education first.';
+                    $.each(documents, function(index, item) {
                         var tr = $('<tr>');
                         tr.append($('<td>').text(item.student_id ?? null));
                         tr.append($('<td>').text(item.doc_label || item.name || item.document_type || 'Document type missing'));
@@ -1803,6 +1729,7 @@
                 deleteDocument(id);
             });
             documents_list();
+            $('#step6-tab').on('shown.bs.tab', documents_list);
             $('.next').on('click', function(event) {
                 event.preventDefault();
                 var spinner = this.querySelector('.spinner-grow');
@@ -1810,6 +1737,10 @@
                 $('.next').addClass('disabled');
                 var activeTab = document.querySelector('.tab-pane.fade.show.active');
                 var activeForm = activeTab.querySelector('form');
+                const summary = activeForm.querySelector('[data-step-errors]');
+                if (summary) summary.hidden = true;
+                for (const message of activeForm.querySelectorAll('span.text-danger')) message.textContent = '';
+                for (const field of activeForm.querySelectorAll('[aria-invalid="true"]')) field.removeAttribute('aria-invalid');
                 var formData = new FormData(activeForm);
                 formData.append('subject_input', $('#lead-subject_input').val());
                 setupCSRF();
@@ -1817,6 +1748,7 @@
                     url: '{{route('student/student-store')}}',
                     type: 'post',
                     data: formData,
+                    headers: { Accept: 'application/json' },
                     contentType: false,
                     processData: false
                 }).done(response => {
@@ -1831,13 +1763,29 @@
                     }
                     spinner.classList.add('d-none');
                     $('.next').removeClass('disabled');
-                    checkEducationAttended();
                     handleNext();
                 }).fail(xhr => {
                     spinner.classList.add('d-none');
                     $('.next').removeClass('disabled');
-                    var response = JSON.parse(xhr.responseText);
-                    Object.keys(response.errors).forEach(key => $(`.${key}`).html(response.errors[key] ?? ''));
+                    const errors = xhr.responseJSON?.errors || {};
+                    if (summary) {
+                        summary.textContent = Object.values(errors).flat().join(' ') || (xhr.status === 419
+                            ? 'Your session expired, please log in again.'
+                            : xhr.status === 0 ? "Couldn't save, check your connection. Select Continue to retry."
+                            : 'Could not save. Please try again.');
+                        summary.hidden = false;
+                    }
+                    let first;
+                    for (const [key, messages] of Object.entries(errors)) {
+                        const field = activeForm.elements.namedItem(key);
+                        const inline = activeForm.querySelector('.' + CSS.escape(key) + '.text-danger');
+                        if (inline) inline.textContent = messages[0];
+                        if (field instanceof HTMLElement) {
+                            field.setAttribute('aria-invalid', 'true');
+                            first ??= field;
+                        }
+                    }
+                    first?.focus();
                 });
             });
             function get_school_attendend(){
@@ -2022,262 +1970,85 @@
                     }
                 });
             });
-            $('.gre_score').on('input', function(){
-                var gre_score =$(this).val();
-                if(gre_score < 0){
-                    $(this).val(0);
-                }
-                if(gre_score > 340){
-                    $(this).val(340);
-                    Swal.fire({
-                        icon: 'error',
-                        title: 'Oops...',
-                        text: 'Sorry! You cannot enter greater than 340'
-                    });
-                }
+            const testStep = document.getElementById('step4');
+            const panelIds = ['gre_exam', 'gmat', 'testscrores', 'testscroresedit'];
+            for (const id of panelIds) {
+                const panel = document.getElementById(id);
+                panel.className = 'panel mt-3';
+                panel.hidden = true;
+                panel.removeAttribute('tabindex');
+                panel.querySelector('[data-bs-dismiss="offcanvas"]')?.addEventListener('click', event => {
+                    event.preventDefault();
+                    panel.hidden = true;
+                });
+                testStep.append(panel);
+            }
+            testStep.addEventListener('click', event => {
+                const trigger = event.target.closest('[data-bs-target]');
+                const id = trigger?.dataset.bsTarget?.slice(1);
+                if (!panelIds.includes(id)) return;
+                event.preventDefault();
+                trigger.removeAttribute('data-bs-toggle');
+                for (const panelId of panelIds) document.getElementById(panelId).hidden = panelId !== id;
+                document.getElementById(id).scrollIntoView({ block: 'nearest' });
             });
-            $('.greExam').on('click', function(event) {
-                $('.greExam').addClass('disabled');
-                var student_id = $('.last_attended').attr('student-id');
-                var formData = new FormData($('#greExam')[0]);
-                formData.append('student_id', student_id);
-                setupCSRF();
-                $.ajax({
-                    url: '{{ route('update-gre-exam-data') }}',
-                    type: 'post',
-                    data: formData,
-                    processData: false,
-                    contentType: false,
-                    success: function(response) {
-                        $('.greExam').removeClass('disabled');
-                        $('#greExam')[0].reset();
+
+            function showTestErrors(form, xhr) {
+                const errors = xhr?.responseJSON?.errors || {};
+                form.querySelectorAll('[data-exam-error]').forEach(node => node.remove());
+                form.querySelectorAll('[aria-invalid="true"]').forEach(node => node.removeAttribute('aria-invalid'));
+                if (!xhr) return;
+                const summary = document.createElement('p');
+                summary.className = 'note n-bad';
+                summary.dataset.examError = '';
+                summary.setAttribute('role', 'alert');
+                summary.textContent = Object.values(errors).flat().join(' ') || (xhr.status === 419
+                    ? 'Your session expired, please log in again.'
+                    : xhr.status === 0 ? "Couldn't save, check your connection. Select Save to retry."
+                    : 'Could not save. Please try again.');
+                form.prepend(summary);
+                let first;
+                for (const [key, messages] of Object.entries(errors)) {
+                    const field = form.elements.namedItem(key);
+                    const input = field instanceof RadioNodeList ? field[0] : field;
+                    if (!input) continue;
+                    input.setAttribute('aria-invalid', 'true');
+                    const inline = document.createElement('div');
+                    inline.className = 'err';
+                    inline.dataset.examError = '';
+                    inline.textContent = messages[0];
+                    input.parentElement.append(inline);
+                    first ??= input;
+                }
+                (first || summary).focus();
+            }
+
+            for (const [selector, id, url] of [
+                ['.greExam', 'greExam', '{{ route('update-gre-exam-data') }}'],
+                ['.gmat', 'gmatform', '{{ route('update-gmat-exam-data') }}'],
+                ['.testscore', 'testscore', '{{ route('update-test-score') }}'],
+                ['.testscore_edit', 'testscoreedit', '{{ route('update-test-score') }}'],
+            ]) {
+                const form = document.getElementById(id);
+                $(selector).on('click', function(event) {
+                    event.preventDefault();
+                    const button = $(this);
+                    button.addClass('disabled');
+                    showTestErrors(form);
+                    setupCSRF();
+                    $.ajax({
+                        url, type: 'POST', data: new FormData(form),
+                        headers: { Accept: 'application/json' },
+                        processData: false, contentType: false,
+                    }).done(() => {
                         student_test_score();
-                        if (response.status) {
-                            Swal.fire(
-                                'Updated!',
-                                response.success,
-                                'success'
-                            );
-                            setTimeout(() => {
-                                // location.reload();
-                            }, 1000);
-                        }
-                    },
-                    error: function(xhr) {
-                        $('.greExam').removeClass('disabled');
-                        var response = JSON.parse(xhr.responseText);
-                    }
+                        form.closest('.panel').hidden = true;
+                        if (id === 'testscore') form.reset();
+                    }).fail(xhr => showTestErrors(form, xhr))
+                      .always(() => button.removeClass('disabled'));
                 });
-            });
-            $('.eng_prof_level').on('change', function(){
-                var eng_prof_level =$(this).val();
-                $.ajax({
-                    url: '{{ route('fetch-eng-prof-level-score') }}',
-                    type: 'post',
-                    data: {eng_prof_level: eng_prof_level},
-                    success: function(response) {
-                        $('#eng_prof_level_score').val(response.score.number);
-                        $('#eng_prof_level_score_edit').val(response.score.number);
-                    },
-                    error: function(xhr) {
-                        var response = JSON.parse(xhr.responseText);
-                    }
-                });
-            });
-            $('.eng_prof_score, .eng_prof_score_edit').on('input', function(e) {
-                var eng_prof_level = $('#lead-type').val() || $('#lead_type_edit').val();
-                var currentThis = $(e.currentTarget);
-                if (eng_prof_level) {
-                    var eng_prof_score = parseFloat(currentThis.val());
-                    var eng_score = parseFloat($('#eng_prof_level_score').val() || $('#eng_prof_level_score_edit').val());
-                    console.log(eng_prof_score, eng_score);
-                    if (eng_prof_score < 0) {
-                        currentThis.val(0);
-                    }
-                    if (eng_prof_score > eng_score) {
-                        currentThis.val(eng_score);
-                        Swal.fire({
-                            icon: 'error',
-                            title: 'Oops...',
-                            text: 'Sorry! You cannot enter greater than ' + eng_score
-                        });
-                    }
-                } else {
-                    Swal.fire({
-                        icon: 'error',
-                        title: 'Oops...',
-                        text: 'Please Select English Proficiency Level'
-                    });
-                    return false;
-                }
-            });
-            $('.gmat_score').on('input', function() {
-                var gmat_score = $(this).val();
-                if (gmat_score < 0) {
-                    $(this).val(0);
-                }
-                if (gmat_score > 805) {
-                    $(this).val(805);
-                    Swal.fire({
-                        icon: 'error',
-                        title: 'Oops...',
-                        text: 'Sorry! You cannot enter greater than 805'
-                    });
-                }
-            });
-            $('.gmat').on('click', function(event) {
-                $('.gmat').addClass('disabled');
-                var student_id = $('.last_attended').attr('student-id');
-                var formData = new FormData($('#gmatform')[0]);
-                formData.append('student_id', student_id);
-                setupCSRF();
-                $.ajax({
-                    url: '{{ route('update-gmat-exam-data') }}',
-                    type: 'post',
-                    data: formData,
-                    processData: false,
-                    contentType: false,
-                    success: function(response) {
-                        $('.gmat').removeClass('disabled');
-                        student_test_score();
-                        if (response.status) {
-                            Swal.fire(
-                                'Updated!',
-                                response.success,
-                                'success'
-                            );
-                            setTimeout(() => {
-                                // location.reload();
-                            }, 1000);
-                        }
-                    },
-                    error: function(response) {
-                        $('.gmat').removeClass('disabled');
-                    }
-                });
-            });
-            $('.testscore').on('click', function(event) {
-                $('.testscore').addClass('disabled');
-                var student_id = $('.last_attended').attr('student-id');
-                var formData = new FormData($('#testscore')[0]);
-                formData.append('student_id', student_id);
-                setupCSRF();
-                $.ajax({
-                    url: '{{ route('update-test-score') }}',
-                    type: 'post',
-                    data: formData,
-                    processData: false,
-                    contentType: false,
-                    success: function(response) {
-                        $('.testscore').removeClass('disabled');
-                        student_test_score();
-                        $('#testscore')[0].reset();
-                        if (response.status) {
-                            Swal.fire(
-                                'Updated!',
-                                response.success,
-                                'success'
-                            );
-                        }
-                    },
-                    error: function(xhr) {
-                        $('.testscore').removeClass('disabled');
-                        var response = JSON.parse(xhr.responseText);
-                        if(response.errors.exam_date){
-                            $('.exam_date').html(response.errors.exam_date);
-                        }else{
-                            $('.exam_date').html('');
-                        }
-                        if(response.errors.listening_score){
-                            $('.listening_score').html(response.errors.listening_score);
-                        }else{
-                            $('.listening_score').html('');
-                        }
-                        if(response.errors.speaking_score){
-                            $('.speaking_score').html(response.errors.speaking_score);
-                        }else{
-                            $('.speaking_score').html('');
-                        }
-                        if(response.errors.reading_score){
-                            $('.reading_score').html(response.errors.reading_score);
-                        }else{
-                            $('.reading_score').html('');
-                        }
-                        if(response.errors.type){
-                            $('.type').html(response.errors.type);
-                        }else{
-                            $('.type').html('');
-                        }
-                        if(response.errors.writing_score){
-                            $('.writing_score').html(response.errors.writing_score);
-                        }else{
-                            $('.writing_score').html('');
-                        }
-                    }
-                });
-            });
-            $('.testscore_edit').on('click', function(event) {
-                $('.testscore_edit').addClass('disabled');
-                var id = $('.test-score-edit').data('id');
-                var student_id = $('.last_attended').attr('student-id');
-                var formData = new FormData($('#testscoreedit')[0]);
-                formData.append('student_id', student_id);
-                formData.append('id', id);
-                setupCSRF();
-                $.ajax({
-                    url: '{{ route('update-test-score') }}',
-                    type: 'post',
-                    data: formData,
-                    processData: false,
-                    contentType: false,
-                    success: function(response) {
-                        $('.testscore_edit').removeClass('disabled');
-                        student_test_score();
-                        $('#testscoreedit')[0].reset();
-                        if (response.status) {
-                            Swal.fire(
-                                'Updated!',
-                                response.success,
-                                'success'
-                            );
-                        }
-                    },
-                    error: function(xhr) {
-                        $('.testscore_edit').removeClass('disabled');
-                        var response = JSON.parse(xhr.responseText);
-                        if(response.errors.exam_date){
-                            $('.exam_date_edit').html(response.errors.exam_date);
-                        }else{
-                            $('.exam_date_edit').html('');
-                        }
-                        if(response.errors.listening_score){
-                            $('.listening_score_edit').html(response.errors.listening_score);
-                        }else{
-                            $('.listening_score_edit').html('');
-                        }
-                        if(response.errors.speaking_score){
-                            $('.speaking_score_edit').html(response.errors.speaking_score);
-                        }else{
-                            $('.speaking_score_edit').html('');
-                        }
-                        if(response.errors.reading_score){
-                            $('.reading_score_edit').html(response.errors.reading_score);
-                        }else{
-                            $('.reading_score_edit').html('');
-                        }
-                        if(response.errors.type){
-                            $('.type_edit').html(response.errors.type);
-                        }else{
-                            $('.type_edit').html('');
-                        }
-                        if(response.errors.writing_score){
-                            $('.writing_score_edit').html(response.errors.writing_score);
-                        }else{
-                            $('.writing_score_edit').html('');
-                        }
-                    }
-                });
-            });
+            }
+
             $('[data-student-page="student-edit"]').on('click', '.test-score-edit', function(){
                 var id = $(this).data('id');
                 $.ajax({
@@ -2437,6 +2208,28 @@
                     $('.ielts_waiver_details').hide();
                 }
             });
+            function syncEnglishFields(form, suffix) {
+                const selectedType = form.elements.namedItem('type' + suffix)?.value || '';
+                const received = form.elements.namedItem('eng_prof_level_result' + suffix)?.value === '1';
+                const waiver = form.elements.namedItem('ielts_waiver' + suffix)?.value === '1';
+                const type = form.elements.namedItem('type' + suffix);
+                const date = form.elements.namedItem('exam_date' + suffix);
+                [type, date].forEach(input => {
+                    if (input) $(input.closest('.col-12, .col-6')).toggle(!waiver);
+                });
+                for (const name of ['listening_score', 'reading_score', 'writing_score', 'speaking_score', 'average_score', 'total_score', 'exam_document']) {
+                    const input = form.elements.namedItem(name + suffix);
+                    if (!input) continue;
+                    const visible = !waiver && received && (selectedType !== 'DET' || name === 'total_score' || name === 'exam_document');
+                    $(input.closest('.col-12, .col-6')).toggle(visible);
+                    input.disabled = !visible;
+                }
+            }
+            for (const [id, suffix] of [['testscore', ''], ['testscoreedit', '_edit']]) {
+                const form = document.getElementById(id);
+                form.addEventListener('change', () => syncEnglishFields(form, suffix));
+                syncEnglishFields(form, suffix);
+            }
         });
     </script>
 @endsection
