@@ -206,3 +206,22 @@
         }
     }
 }
+
+.oel-student {
+    [data-education-editor] {
+        padding: 0;
+        background: none;
+    }
+    [data-education-card] input[type="file"] {
+        max-width: 100%;
+        font-size: 13px;
+    }
+    [data-education-editor] .fnav .r .btn {
+        flex: 1 0 auto;
+    }
+    @media (max-width: 575px) {
+        [data-student-page="student-edit"] .wizard > .nav-tabs > .nav-item {
+            flex: 1 1 20% !important;
+        }
+    }
+}
