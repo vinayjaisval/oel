@@ -329,7 +329,7 @@ class StudentController extends Controller
         $gmat =  DB::table('additional_qualification')->WHERE('student_id', $about_student->id)->where('type', 'GMAT')->first();
         $test_score = DB::table('test_scores')->where('student_id', $about_student->id)->get();
         $all_subject = Program::first();
-        $student_document = DB::table('student_documents')->where('student_id', $auth_user)->get();
+        $student_document = DB::table('student_documents')->where('student_id', $about_student->id)->get();
         $eng_prof_level = EngProficiencyLevel::where('status', 1)->get();
         $education_history = DB::table('education_history')->where('student_id', $about_student->id)->first();
         $about_student->ielts_waiver = $about_student->ielts_waiver ?? null;

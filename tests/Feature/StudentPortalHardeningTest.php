@@ -138,6 +138,23 @@ class StudentPortalHardeningTest extends TestCase
             'visa_details' => 'Saved details',
         ]);
     }
+
+    public function test_edit_profile_loads_documents_by_student_id(): void
+    {
+        DB::statement('CREATE TABLE country (id INTEGER PRIMARY KEY)');
+        DB::statement('CREATE TABLE program_level (id INTEGER PRIMARY KEY)');
+        DB::statement('CREATE TABLE program (id INTEGER PRIMARY KEY)');
+        DB::statement('CREATE TABLE eng_proficiency_levels (id INTEGER PRIMARY KEY, status INTEGER)');
+        DB::statement('CREATE TABLE education_history (id INTEGER PRIMARY KEY, student_id INTEGER)');
+        DB::table('student_documents')->insert([
+            ['id' => 1, 'student_id' => 51],
+            ['id' => 2, 'student_id' => 7],
+        ]);
+
+        $view = app(\App\Http\Controllers\StudentController::class)->edit_student(request());
+
+        $this->assertSame([1], $view->getData()['student_document']->pluck('id')->all());
+    }
 }
 
 
