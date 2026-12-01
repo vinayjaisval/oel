@@ -458,17 +458,11 @@
                                                 <div class="col-md-4">
                                                     <h4>Test Score</h4>
                                                 </div>
-                                                <div class="col-md-8 ">
-                                                    <div class="d-flex float-end">
-                                                        <a href="" class="btn btn-primary btn-sm mx-1" class="last_attended" data-tour="search"
-                                                        data-bs-toggle="offcanvas" data-bs-target="#gre_exam"
-                                                        aria-controls="gre_exam">GRE exam scores</a>
-                                                        <a href="" class="btn btn-primary btn-sm mx-1"  data-tour="search"
-                                                        data-bs-toggle="offcanvas" data-bs-target="#gmat"
-                                                        aria-controls="gmat">GMAT exam scores</a>
-                                                        <a href="" class="btn btn-primary btn-sm mx-1"
-                                                        data-tour="search"  data-bs-toggle="offcanvas" data-bs-target="#testscrores"
-                                                        aria-controls="testscrores">Add Test Score</a>
+                                                <div class="col-md-8">
+                                                    <div class="d-flex flex-wrap gap-2 justify-content-md-end">
+                                                        <button type="button" class="btn sm navy" data-bs-target="#gre_exam" aria-controls="gre_exam">GRE</button>
+                                                        <button type="button" class="btn sm navy" data-bs-target="#gmat" aria-controls="gmat">GMAT</button>
+                                                        <button type="button" class="btn sm go" data-bs-target="#testscrores" aria-controls="testscrores">Add test score</button>
                                                     </div>
                                                 </div>
                                             </div>
