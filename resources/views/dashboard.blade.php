@@ -1,6 +1,6 @@
 	@extends('admin.include.app')
 	@section('style')
-	<link rel="stylesheet" href="{{ asset('assets/css/admin-dashboard-redesign.css') }}">
+	<link rel="stylesheet" href="{{ asset('assets/css/admin-dashboard-redesign.css') }}?v={{ filemtime(public_path('assets/css/admin-dashboard-redesign.css')) }}">
 	@endsection
 	@section('main-content')
 	<div id="oel-admin-dashboard">

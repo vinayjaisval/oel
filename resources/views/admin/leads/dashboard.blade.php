@@ -1,8 +1,4 @@
-@extends('admin.include.app')
-
-@section('style')
-<link rel="stylesheet" href="{{ asset('assets/css/leads.css') }}">
-@endsection
+@extends('admin.leads.layout')
 
 @section('main-content')
 @php

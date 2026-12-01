@@ -1774,10 +1774,7 @@ class StudentController extends Controller
                 'program.university_name:id,university_name',
                 'payments'
             ])
-            ->when(auth()->user()->role == 'student', function ($query) {
-                $query->orWhere('payment_type_remarks', 'applied_program_pay_later')
-                    ->orWhere('payment_type_remarks', 'applied_program');
-            })
+            ->whereIn('payment_type_remarks', ['applied_program_pay_later', 'applied_program'])
             ->where('user_id', $student_id->user_id)
             ->get()
             ->unique('program_id'); // Filter duplicates by program_id at the collection level

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 use Mockery\Matcher\Subset;
 
 class StudentByAgent extends Model
@@ -13,6 +14,24 @@ class StudentByAgent extends Model
     //     'sms_count','intake','intake_year'
     // ];
     protected $guarded = [];
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $lead) {
+            if (!$lead->exists || $lead->isDirty('assigned_to')) {
+                $lead->forceFill(self::assignmentNotificationStamp());
+            }
+        });
+    }
+
+    public static function assignmentNotificationStamp(): array
+    {
+        return [
+            'notification_assignment_version' => (string) Str::uuid(),
+            'notification_assignment_at' => now(),
+        ];
+    }
+
     public function lead_status_data()
     {
         return $this->belongsTo(MasterLeadStatus::class, 'lead_status');

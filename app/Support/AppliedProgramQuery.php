@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\DB;
 /** Shared definition of a row in the applied-program list. */
 class AppliedProgramQuery
 {
+    public const PAYMENT_TYPES = ['applied_program', 'applied_program_pay_later'];
+
     public static function forStudents($studentUserIds)
     {
         return PaymentsLink::query()
@@ -17,7 +19,7 @@ class AppliedProgramQuery
             ->join(DB::raw('(SELECT MAX(id) as id, email FROM student_by_agent GROUP BY email) as latest_sba'), 'latest_sba.email', '=', 'payments_link.email')
             ->join('student_by_agent', 'student_by_agent.id', '=', 'latest_sba.id')
             ->whereIn('payments_link.user_id', $studentUserIds)
-            ->whereIn('payments_link.payment_type_remarks', ['applied_program', 'applied_program_pay_later'])
+            ->whereIn('payments_link.payment_type_remarks', self::PAYMENT_TYPES)
             ->select(
                 'payments_link.program_id', 'payments_link.user_id',
                 DB::raw('MAX(payments_link.id) as id'),

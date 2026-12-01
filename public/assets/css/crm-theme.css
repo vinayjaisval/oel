@@ -1,0 +1,25 @@
+:root {
+    --crm-font: Inter, system-ui, sans-serif;
+    --crm-surface: light-dark(#fff, #171d42);
+    --crm-background: light-dark(#f4f6fb, #0e1330);
+    --crm-text: light-dark(#1a1f36, #e8eaf6);
+    --crm-secondary: light-dark(#4a5170, #aeb4d6);
+    --crm-border: light-dark(#e3e7f0, #2a3160);
+    --crm-control-border: light-dark(#c9cfe0, #3a427a);
+    --crm-navy: light-dark(#111a66, #8e9bff);
+    --crm-navy-soft: light-dark(#eef0fb, #222a63);
+    --crm-on-navy: light-dark(#fff, #0e1330);
+    --crm-focus: #f59e0b;
+    --crm-tile-radius: 12px;
+    --crm-card-radius: 14px;
+    --crm-button-radius: 10px;
+    --crm-tile-gap: 10px;
+    --crm-tile-padding: 14px;
+    --crm-heading-size: 24px;
+    --crm-heading-weight: 800;
+    --crm-section-size: 16px;
+}
+
+:is(.oel-leads, #oel-admin-dashboard, .crm-notifications) { color-scheme: light dark; }
+:root[data-theme=light] :is(.oel-leads, #oel-admin-dashboard, .crm-notifications) { color-scheme: light; }
+:root[data-theme=dark] :is(.oel-leads, #oel-admin-dashboard, .crm-notifications) { color-scheme: dark; }

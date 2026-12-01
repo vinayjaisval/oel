@@ -5,140 +5,225 @@
     const body = root.querySelector('#ll-body');
     const errorEl = root.querySelector('#ll-error');
     const toastEl = root.querySelector('#toast');
+    const dialog = root.querySelector('#ll-assignment');
+    const confirm = root.querySelector('#ll-assignment-confirm');
+    const cancel = root.querySelector('#ll-assignment-cancel');
+    const assignmentError = root.querySelector('#ll-assignment-error');
     const selected = new Set();
+    const quickKeys = ['chip', 'uppcoming_leads', 'missed_leads', 'profile', 'link_status', 'lead_status', 'lead_quality', 'assigned_status'];
+    let params = new URLSearchParams(location.search);
     let request;
     let qTimer;
     let toastTimer;
-
-    function csrfToken() {
-        return document.querySelector('meta[name="csrf-token"]')?.content || '';
-    }
+    let assignment;
+    let assigning = false;
 
     function toast(message) {
-        if (!toastEl) return;
         toastEl.textContent = message;
         toastEl.classList.add('on');
         clearTimeout(toastTimer);
         toastTimer = setTimeout(() => toastEl.classList.remove('on'), 1800);
     }
 
-    function currentParams() {
-        return new URLSearchParams(location.search);
+    function revealChip(chip) {
+        if (!chip) return;
+        const row = chip.closest('.chips');
+        const bounds = row.getBoundingClientRect();
+        const item = chip.getBoundingClientRect();
+        const left = bounds.left + row.clientLeft;
+        const right = left + row.clientWidth;
+        if (item.left < left) row.scrollLeft += item.left - left;
+        else if (item.right > right) row.scrollLeft += item.right - right;
     }
 
-    async function loadList({ page } = {}) {
+    function revealActiveChip() {
+        revealChip(body.querySelector('.chips .chip[aria-pressed="true"]:not([data-chip-query=""])'));
+    }
+
+    function setParam(key, value) {
+        if (value) params.set(key, value);
+        else params.delete(key);
+    }
+
+    async function loadList({ navigate = true, restoreHistory = false } = {}) {
+        clearTimeout(qTimer);
         request?.abort();
         const active = new AbortController();
         request = active;
-
-        const params = currentParams();
-
-        const q = root.querySelector('#ll-q');
-        if (q && q.value) params.set('name', q.value); else params.delete('name');
-
-        root.querySelectorAll('[data-f]').forEach(field => {
-            if (field.value) params.set(field.dataset.f, field.value);
-            else params.delete(field.dataset.f);
-        });
-
-        if (page) params.set('page', page); else params.delete('page');
-
         const endpoint = new URL(root.dataset.listEndpoint);
         endpoint.search = params.toString();
 
         try {
             const response = await fetch(endpoint, { signal: active.signal, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
-            if (!response.ok) throw new Error('load failed');
-            body.innerHTML = await response.text();
-            errorEl.hidden = true;
-            history.replaceState(null, '', '?' + params.toString());
+            if (!response.ok || response.redirected) throw new Error('load failed');
+            const html = await response.text();
+            if (active.signal.aborted) return;
+
+            const oldFocus = document.activeElement;
+            const focusedSearch = oldFocus.id === 'll-q';
+            const start = focusedSearch ? oldFocus.selectionStart : null;
+            const end = focusedSearch ? oldFocus.selectionEnd : null;
+            const scroll = body.querySelector('.chips').scrollLeft;
+            const moreOpen = !body.querySelector('#ll-more').hidden;
+
+            body.innerHTML = html;
+            if (!restoreHistory && moreOpen) {
+                body.querySelector('#ll-more').hidden = false;
+                body.querySelector('#ll-morebtn').setAttribute('aria-expanded', 'true');
+            }
+            body.querySelector('.chips').scrollLeft = scroll;
+            if (!dialog.open && oldFocus.id) {
+                const newFocus = document.getElementById(oldFocus.id);
+                if (newFocus && body.contains(newFocus) && !newFocus.closest('[hidden]')) {
+                    newFocus.focus({ preventScroll: true });
+                    if (focusedSearch) newFocus.setSelectionRange(start, end);
+                }
+            } else if (!dialog.open && oldFocus.matches('.chip')) {
+                body.querySelector('.chip[aria-pressed="true"]')?.focus({ preventScroll: true });
+            }
+            revealActiveChip();
             applySelection();
+            errorEl.hidden = true;
+
+            const url = new URL(location.href);
+            url.search = endpoint.search;
+            if (navigate && url.href !== location.href) history.pushState(null, '', url);
         } catch (error) {
-            if (error.name !== 'AbortError') errorEl.hidden = false;
+            if (!active.signal.aborted) errorEl.hidden = false;
         }
     }
 
     function applySelection() {
-        const rows = root.querySelectorAll('[data-sel]');
+        const rows = [...body.querySelectorAll('[data-sel]')];
         rows.forEach(box => { box.checked = selected.has(box.dataset.sel); });
-        const bar = root.querySelector('#ll-bulkbar');
-        const count = root.querySelector('#ll-bulk-count');
-        if (bar) bar.hidden = selected.size === 0;
-        if (count) count.textContent = selected.size + ' selected';
-        const selAll = root.querySelector('#ll-selall');
-        if (selAll) selAll.checked = rows.length > 0 && [...rows].every(box => box.checked);
+        body.querySelector('#ll-bulkbar').hidden = selected.size === 0;
+        body.querySelector('#ll-bulk-count').textContent = selected.size + ' selected';
+        const selAll = body.querySelector('#ll-selall');
+        if (selAll) selAll.checked = rows.length > 0 && rows.every(box => box.checked);
     }
 
-    async function assignSelected(agentId) {
-        if (!agentId || selected.size === 0) return;
+    function openAssignment(select) {
+        if (!select.value || !selected.size || dialog.open) return;
+        const leadIds = [...selected];
+        const label = leadIds.length === 1 ? 'lead' : 'leads';
+        const name = select.selectedOptions[0].textContent.trim();
+        assignment = { agentId: select.value, leadIds };
+        root.querySelector('#ll-assignment-message').textContent =
+            `Are you sure you want to assign ${leadIds.length} ${label} to ${name}?`;
+        assignmentError.hidden = true;
+        dialog.showModal();
+    }
+
+    async function assignSelected() {
+        if (!assignment || assigning) return;
+        assigning = true;
+        confirm.disabled = true;
+        cancel.disabled = true;
+        assignmentError.hidden = true;
+
         try {
             const response = await fetch(root.dataset.assignEndpoint, {
                 method: 'POST',
-                headers: { 'X-CSRF-TOKEN': csrfToken(), 'Accept': 'application/json', 'Content-Type': 'application/json' },
-                body: JSON.stringify({ leadIds: [...selected], agentId }),
+                headers: {
+                    'X-CSRF-TOKEN': document.querySelector('meta[name="csrf-token"]')?.content || '',
+                    'Accept': 'application/json',
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify(assignment),
             });
             const data = await response.json().catch(() => ({}));
-            if (!response.ok || data.status === false) throw new Error(data.message || 'Assign failed');
+            if (!response.ok || data.status !== true) throw new Error(data.message || 'Assignment failed. Try again.');
+
             toast(data.message || 'Leads assigned');
-            selected.clear();
+            assignment.leadIds.forEach(id => selected.delete(id));
+            dialog.close();
+            applySelection();
             loadList();
         } catch (error) {
-            toast(error.message || 'Assign failed');
+            assignmentError.textContent = error.message || 'Assignment failed. Try again.';
+            assignmentError.hidden = false;
+        } finally {
+            assigning = false;
+            confirm.disabled = false;
+            cancel.disabled = false;
+            if (dialog.open) confirm.focus();
         }
     }
 
-    root.addEventListener('input', event => {
-        if (event.target.id === 'll-q') {
-            clearTimeout(qTimer);
-            qTimer = setTimeout(() => loadList(), 300);
+    confirm.addEventListener('click', assignSelected);
+    cancel.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('cancel', event => {
+        if (assigning) event.preventDefault();
+    });
+    dialog.addEventListener('close', () => {
+        assignment = undefined;
+        const select = body.querySelector('#ll-bassign');
+        if (select) {
+            select.value = '';
+            if (!select.closest('[hidden]')) select.focus({ preventScroll: true });
         }
+    });
+
+    root.addEventListener('input', event => {
+        if (event.target.id !== 'll-q') return;
+        setParam('name', event.target.value);
+        params.delete('page');
+        // A response for an earlier search must not replace what is being typed.
+        request?.abort();
+        clearTimeout(qTimer);
+        qTimer = setTimeout(loadList, 300);
     });
 
     root.addEventListener('change', event => {
         const target = event.target;
-        if (target.matches('[data-f]')) { loadList(); return; }
-        if (target.matches('[data-sel]')) {
+        if (target.matches('[data-f]')) {
+            setParam(target.dataset.f, target.value);
+            params.delete('page');
+            loadList();
+        } else if (target.matches('[data-sel]')) {
             target.checked ? selected.add(target.dataset.sel) : selected.delete(target.dataset.sel);
             applySelection();
-            return;
-        }
-        if (target.id === 'll-selall') {
-            root.querySelectorAll('[data-sel]').forEach(box => {
-                box.checked = target.checked;
+        } else if (target.id === 'll-selall') {
+            body.querySelectorAll('[data-sel]').forEach(box => {
                 target.checked ? selected.add(box.dataset.sel) : selected.delete(box.dataset.sel);
             });
             applySelection();
-            return;
-        }
-        if (target.id === 'll-bassign' && target.value) {
-            assignSelected(target.value);
-            target.value = '';
+        } else if (target.id === 'll-bassign') {
+            openAssignment(target);
         }
     });
 
+    root.addEventListener('focusin', event => revealChip(event.target.closest('.chips .chip')));
+
+    root.addEventListener('wheel', event => {
+        const row = event.target.closest('.chips');
+        if (!row || event.ctrlKey || event.deltaX || !event.deltaY || !event.cancelable) return;
+        const unit = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? row.clientWidth : 1;
+        const left = row.scrollLeft;
+        row.scrollLeft += event.deltaY * unit;
+        if (row.scrollLeft !== left) event.preventDefault();
+    }, { passive: false });
+
     root.addEventListener('keydown', event => {
-        if (event.key !== 'Enter') return;
-        const row = event.target.closest('[data-open]');
-        if (row && row.tagName === 'TR') {
+        if (event.key === 'Enter' && event.target.matches('tr[data-open]')) {
             event.preventDefault();
-            location.href = row.dataset.open;
+            location.href = event.target.dataset.open;
         }
     });
 
     root.addEventListener('click', event => {
-        if (event.target.matches('input[type="checkbox"]')) return;
-        if (event.target.closest('a')) return; // phone link, export, +Add lead — let them navigate normally
+        if (event.target.closest('a, input[type="checkbox"]')) return;
 
         const morebtn = event.target.closest('#ll-morebtn');
         if (morebtn) {
-            const more = root.querySelector('#ll-more');
-            const open = more.hidden;
-            more.hidden = !open;
-            morebtn.setAttribute('aria-expanded', String(open));
+            const more = body.querySelector('#ll-more');
+            more.hidden = !more.hidden;
+            morebtn.setAttribute('aria-expanded', String(!more.hidden));
             return;
         }
         if (event.target.closest('#ll-clearf')) {
-            root.querySelectorAll('[data-f]').forEach(field => { field.value = ''; });
+            body.querySelectorAll('[data-f]').forEach(field => params.delete(field.dataset.f));
+            params.delete('page');
             loadList();
             return;
         }
@@ -147,23 +232,35 @@
             applySelection();
             return;
         }
+        const remove = event.target.closest('[data-remove-chip]');
         const chip = event.target.closest('[data-chip-query]');
-        if (chip) {
-            const params = new URLSearchParams();
-            const q = root.querySelector('#ll-q');
-            if (q && q.value) params.set('name', q.value);
-            const chipParams = new URLSearchParams(chip.dataset.chipQuery);
-            for (const [key, value] of chipParams) params.set(key, value);
-            history.replaceState(null, '', '?' + params.toString());
+        if (remove || chip) {
+            if (remove) {
+                params.delete(remove.dataset.removeChip);
+            } else {
+                quickKeys.forEach(key => params.delete(key));
+                for (const [key, value] of new URLSearchParams(chip.dataset.chipQuery)) params.set(key, value);
+            }
+            params.delete('page');
             loadList();
             return;
         }
         const page = event.target.closest('[data-page]');
-        if (page) { loadList({ page: page.dataset.page }); return; }
-
-        const row = event.target.closest('[data-open]');
-        if (row && row.tagName === 'TR') {
-            location.href = row.dataset.open;
+        if (page) {
+            setParam('page', Number(page.dataset.page) > 1 ? page.dataset.page : '');
+            loadList();
+            return;
         }
+        const row = event.target.closest('tr[data-open]');
+        if (row) location.href = row.dataset.open;
     });
+
+    window.addEventListener('popstate', () => {
+        params = new URLSearchParams(location.search);
+        loadList({ navigate: false, restoreHistory: true });
+    });
+
+    revealActiveChip();
+    window.addEventListener('pageshow', revealActiveChip);
+    document.fonts?.ready.then(revealActiveChip);
 })();

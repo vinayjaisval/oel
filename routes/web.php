@@ -178,6 +178,12 @@ Route::get('check-eligibility', [FrontendController::class, 'check_eligibility']
     Route::get('pay-amount/{student_id?}/{program_id?}/{amount?}/{intake_month?}/{intake_year?}', [FrontendController::class, 'pay_amount'])->name('pay-amount');
 
     Route::middleware('auth')->group(function () {
+        Route::prefix('admin/notifications')->name('notification-center.')->controller(\App\Http\Controllers\NotificationCenterController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('/feed', 'feed')->name('feed');
+            Route::post('/read-all', 'readAll')->name('read-all');
+            Route::post('/{kind}/{source}/{version}/open', 'open')->whereNumber('source')->name('open');
+        });
         // Route::get('/', [DashboardController::class, 'index']);
         Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
         Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
@@ -244,6 +250,7 @@ Route::get('check-eligibility', [FrontendController::class, 'check_eligibility']
             Route::post('excel-sheet-uplod-lead', [LeadsManageCotroller::class, 'excel_sheet_leads'])->name('excel-sheet-leads');
             Route::Post('add-user-follow-up', [LeadsManageCotroller::class, 'add_user_follow_up'])->name('add-user-follow-up');
             Route::post('resend-payment-link', [LeadsManageCotroller::class, 'resendPaymentLink'])->name('resend-payment-link');
+            Route::post('mark-payment-paid', [LeadsManageCotroller::class, 'markPaymentLinkPaid'])->name('lead-mark-payment-paid');
             Route::post('update-follow-up', [LeadsManageCotroller::class, 'updateFollowUp'])->name('update-follow-up');
             Route::get('fetch-follow-up-date', [LeadsManageCotroller::class, 'follow_up_list'])->name('follow-up-list');
             Route::post("update-user-status", [UserController::class, 'updateUserStatus'])->name('statusUpdateUser');

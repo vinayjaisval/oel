@@ -11,18 +11,37 @@
     foreach ($lead_status as $status) {
         $chipDefs[] = ['lead_status=' . $status->id, $status->name, $chipCounts['by_status'][$status->id] ?? 0];
     }
-    $isActiveChip = function (string $query) {
-        if ($query === '') {
-            return !request()->anyFilled(['chip', 'uppcoming_leads', 'missed_leads', 'profile', 'link_status', 'lead_status']);
+    $extraChips = [
+        'lead_quality' => ['Low' => 'Quality: Low', 'Medium' => 'Quality: Medium', 'High' => 'Quality: High'],
+        'assigned_status' => ['allocated' => 'Assigned', 'notallocated' => 'Non-allocated'],
+    ];
+    $activeExtraChips = [];
+    foreach ($extraChips as $key => $values) {
+        $value = request()->query($key);
+        if (is_string($value) && isset($values[$value])) {
+            $activeExtraChips[$key] = $values[$value];
         }
-        parse_str($query, $parts);
-        foreach ($parts as $key => $value) {
-            if ((string) request()->query($key) !== (string) $value) {
-                return false;
-            }
+    }
+    // Keep dashboard status filters visible even if a status is absent from the lookup.
+    $statusId = request()->query('lead_status');
+    if (is_scalar($statusId) && $statusId && !$lead_status->contains('id', $statusId)) {
+        $activeExtraChips['lead_status'] = [1 => 'New', 2 => 'Warm', 3 => 'Hot', 4 => 'Cold', 5 => 'Not useful', 6 => 'Future', 7 => 'Closed'][$statusId] ?? 'Lead status';
+    }
+    $activeChips = collect($chipDefs)->filter(function ($chip) {
+        if ($chip[0] === '') {
+            return false;
         }
-        return true;
-    };
+        parse_str($chip[0], $filter);
+        $key = array_key_first($filter);
+        $value = request()->query($key);
+
+        return in_array($key, ['uppcoming_leads', 'missed_leads'], true)
+            ? (bool) $value
+            : is_scalar($value) && (string) $value === (string) $filter[$key];
+    })->pluck(0);
+    $moreFilters = ['email', 'phone_number', 'zip', 'country_id', 'province_id', 'intakeMonth', 'intake_year',
+        'source', 'from_date', 'to_date', 'agent', 'sub_agent', 'assigned_status'];
+    $moreOpen = request()->anyFilled($moreFilters);
     $pillClass = fn ($name) => 's-' . str_replace(' ', '', explode(' ', trim($name ?? ''))[0] ?: 'New');
 @endphp
 
@@ -39,14 +58,17 @@
         <div class="trow">
             <label class="sr" for="ll-q">Search leads</label>
             <input class="inp" id="ll-q" type="search" name="name" placeholder="Search by name" value="{{ request('name') }}" style="flex:1 1 260px">
-            <button type="button" class="btn" id="ll-morebtn" aria-expanded="{{ request()->anyFilled(['email', 'phone_number', 'zip', 'country_id', 'province_id', 'intakeMonth', 'intake_year', 'source', 'from_date', 'to_date', 'agent', 'sub_agent']) ? 'true' : 'false' }}">More filters</button>
+            <button type="button" class="btn" id="ll-morebtn" aria-expanded="{{ $moreOpen ? 'true' : 'false' }}">More filters</button>
         </div>
         <div class="chips" role="group" aria-label="Quick filters">
             @foreach($chipDefs as [$query, $label, $count])
-                <button type="button" class="chip" data-chip-query="{{ $query }}" aria-pressed="{{ $isActiveChip($query) ? 'true' : 'false' }}">{{ $label }}<em>{{ $count }}</em></button>
+                <button type="button" class="chip" data-chip-query="{{ $query }}" aria-pressed="{{ ($query === '' ? $activeChips->isEmpty() && !$activeExtraChips && !$moreOpen : $activeChips->contains($query)) ? 'true' : 'false' }}">{{ $label }}<em>{{ $count }}</em></button>
+            @endforeach
+            @foreach($activeExtraChips as $key => $label)
+                <button type="button" class="chip" data-remove-chip="{{ $key }}" aria-pressed="true" aria-label="Remove {{ $label }} filter">{{ $label }} <span aria-hidden="true">&times;</span></button>
             @endforeach
         </div>
-        <div class="more" id="ll-more" @if(!request()->anyFilled(['email', 'phone_number', 'zip', 'country_id', 'province_id', 'intakeMonth', 'intake_year', 'source', 'from_date', 'to_date', 'agent', 'sub_agent'])) hidden @endif>
+        <div class="more" id="ll-more" @if(!$moreOpen) hidden @endif>
             <div class="fld"><label for="ll-f-email">Email</label><input class="inp" id="ll-f-email" data-f="email" value="{{ request('email') }}"></div>
             <div class="fld"><label for="ll-f-phone">Phone</label><input class="inp" id="ll-f-phone" data-f="phone_number" value="{{ request('phone_number') }}"></div>
             <div class="fld"><label for="ll-f-zip">Pincode</label><input class="inp" id="ll-f-zip" data-f="zip" value="{{ request('zip') }}"></div>
@@ -86,11 +108,14 @@
 
     <div class="bulkbar" id="ll-bulkbar" hidden>
         <b id="ll-bulk-count">0 selected</b>
-        <select class="inp" id="ll-bassign" style="width:auto;height:36px">
-            <option value="">Assign to&hellip;</option>
-            @foreach($agents as $a)<option value="{{ $a->id }}">{{ $a->name }} (agent)</option>@endforeach
-            @foreach($sub_agents as $a)<option value="{{ $a->id }}">{{ $a->name }} (sub agent)</option>@endforeach
-        </select>
+        @if($assignmentOptions->isNotEmpty())
+            <select class="inp" id="ll-bassign" aria-label="Assign selected leads to" style="width:auto;height:36px">
+                <option value="">Assign to&hellip;</option>
+                @foreach($assignmentOptions as $assignee)
+                    <option value="{{ $assignee->id }}">{{ $assignee->name }}</option>
+                @endforeach
+            </select>
+        @endif
         <button type="button" class="btn sm ghost" id="ll-bclear">Clear</button>
     </div>
 
