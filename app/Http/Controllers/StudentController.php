@@ -384,8 +384,8 @@ class StudentController extends Controller
                 $file->move(public_path('imagesapi/'), $filename);
                 $student_data['passport_document'] = $passport_image;
                 if ($student->passport_document) {
-                    $old_image_path = public_path($student->passport_document);
-                    if (file_exists($old_image_path)) {
+                    $old_image_path = StudentDocumentFile::path($student->passport_document);
+                    if ($old_image_path !== null) {
                         unlink($old_image_path);
                     }
                 }
@@ -439,8 +439,8 @@ class StudentController extends Controller
                 $working_experience_document = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 if ($student->working_experience_document) {
-                    $old_image_path = public_path($student->working_experience_document);
-                    if (file_exists($old_image_path)) {
+                    $old_image_path = StudentDocumentFile::path($student->working_experience_document);
+                    if ($old_image_path !== null) {
                         unlink($old_image_path);
                     }
                 }
@@ -454,7 +454,7 @@ class StudentController extends Controller
                 'mode_of_selary' => $request->mode_of_selary,
                 'working_status' => $request->working_status,
                 'work_experience' => $request->work_experience,
-                'working_experience_document' => $working_experience_document ?? null,
+                ...(isset($working_experience_document) ? ['working_experience_document' => $working_experience_document] : []),
             ]);
             return response()->json(['success' => 'Data inserted Successfully']);
         } elseif ($request->tab5) {
@@ -465,8 +465,8 @@ class StudentController extends Controller
                 $visa_documents = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 if ($student->visa_documents) {
-                    $old_image_path = public_path($student->visa_documents);
-                    if (file_exists($old_image_path)) {
+                    $old_image_path = StudentDocumentFile::path($student->visa_documents);
+                    if ($old_image_path !== null) {
                         unlink($old_image_path);
                     }
                 }
@@ -477,8 +477,8 @@ class StudentController extends Controller
                 $study_permit_documents = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 if ($student->study_permit_documents) {
-                    $old_image_path = public_path($student->study_permit_documents);
-                    if (file_exists($old_image_path)) {
+                    $old_image_path = StudentDocumentFile::path($student->study_permit_documents);
+                    if ($old_image_path !== null) {
                         unlink($old_image_path);
                     }
                 }
@@ -486,9 +486,9 @@ class StudentController extends Controller
             DB::table('student')->where('user_id', $student_id)
                 ->update([
                     'ever_refused_visa' => $request->ever_refused_visa,
-                    'visa_documents' => $visa_documents ?? null,
+                    ...(isset($visa_documents) ? ['visa_documents' => $visa_documents] : []),
                     'study_permit' => $request->study_permit,
-                    'study_permit_documents' => $study_permit_documents ?? null,
+                    ...(isset($study_permit_documents) ? ['study_permit_documents' => $study_permit_documents] : []),
                     'has_visa' => $request->has_visa,
                     'visa_details' => $request->visa_details,
                     'pref_subjects' => $request->subject_input,
@@ -670,7 +670,6 @@ class StudentController extends Controller
                 'student_id' => $student_id,
                 'type' => 'GRE',
                 'date_of_exam' => $request->date_of_exam,
-                'exam_document' => null,
                 'result_receive' => $request->result_receive,
                 'verbal_score' => null,
                 'verbal_rank' => null,
@@ -702,8 +701,8 @@ class StudentController extends Controller
                 $exam_document = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 if ($test_score && $test_score->exam_document) {
-                    $old_image_path = public_path($test_score->exam_document);
-                    if (file_exists($old_image_path)) {
+                    $old_image_path = StudentDocumentFile::path($test_score->exam_document);
+                    if ($old_image_path !== null) {
                         unlink($old_image_path);
                     }
                 }
@@ -730,7 +729,6 @@ class StudentController extends Controller
                 'student_id' => $student_id,
                 'type' => 'GMAT',
                 'date_of_exam' => $request->date_of_exam,
-                'exam_document' => null,
                 'result_receive' => $request->gmat_result_receive,
                 'verbal_score' => null,
                 'verbal_rank' => null,
@@ -762,8 +760,8 @@ class StudentController extends Controller
                 $exam_document = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 if ($test_score && $test_score->exam_document) {
-                    $old_image_path = public_path($test_score->exam_document);
-                    if (file_exists($old_image_path)) {
+                    $old_image_path = StudentDocumentFile::path($test_score->exam_document);
+                    if ($old_image_path !== null) {
                         unlink($old_image_path);
                     }
                 }
@@ -835,8 +833,8 @@ class StudentController extends Controller
                 $exam_document_edit = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 if ($test_score && $test_score->exam_document) {
-                    $old_image_path = public_path($test_score->exam_document);
-                    if (file_exists($old_image_path)) {
+                    $old_image_path = StudentDocumentFile::path($test_score->exam_document);
+                    if ($old_image_path !== null) {
                         unlink($old_image_path);
                     }
                 }
@@ -846,7 +844,7 @@ class StudentController extends Controller
                 'type' => $test_score->type,
                 'exam_date' => $request->exam_date_edit,
                 'eng_prof_level_result' => $request->eng_prof_level_result_edit,
-                'exam_document' => $exam_document_edit ?? null,
+                ...(isset($exam_document_edit) ? ['exam_document' => $exam_document_edit] : []),
                 'listening_score' => $request->listening_score_edit,
                 'writing_score' => $request->writing_score_edit,
                 'reading_score' => $request->reading_score_edit,
@@ -878,8 +876,8 @@ class StudentController extends Controller
                 $exam_document = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 if ($test_score && $test_score->exam_document) {
-                    $old_image_path = public_path($test_score->exam_document);
-                    if (file_exists($old_image_path)) {
+                    $old_image_path = StudentDocumentFile::path($test_score->exam_document);
+                    if ($old_image_path !== null) {
                         unlink($old_image_path);
                     }
                 }
@@ -911,8 +909,8 @@ class StudentController extends Controller
                 $exam_document = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 if ($test_score && $test_score->exam_document) {
-                    $old_image_path = public_path($test_score->exam_document);
-                    if (file_exists($old_image_path)) {
+                    $old_image_path = StudentDocumentFile::path($test_score->exam_document);
+                    if ($old_image_path !== null) {
                         unlink($old_image_path);
                     }
                 }
@@ -924,7 +922,7 @@ class StudentController extends Controller
                     'student_id' => $student_id,
                     'type' => $request->type,
                     'exam_date' => $request->exam_date,
-                    'exam_document' => $request->exam_document ?? null,
+                    ...(isset($exam_document) ? ['exam_document' => $exam_document] : []),
                     'eng_prof_level_result' => $request->eng_prof_level_result,
                     'listening_score' => $request->listening_score,
                     'writing_score' => $request->writing_score,

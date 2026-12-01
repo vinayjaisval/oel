@@ -110,6 +110,34 @@ class StudentPortalHardeningTest extends TestCase
             }
         }
     }
+
+    public function test_work_and_background_keep_saved_document_references_without_replacements(): void
+    {
+        $columns = [
+            'organization_name', 'position', 'job_profile', 'working_from', 'working_upto',
+            'mode_of_selary', 'working_status', 'work_experience', 'working_experience_document',
+            'ever_refused_visa', 'visa_documents', 'study_permit', 'study_permit_documents',
+            'has_visa', 'visa_details', 'pref_subjects',
+        ];
+        foreach ($columns as $column) {
+            DB::statement("ALTER TABLE student ADD COLUMN {$column} TEXT");
+        }
+        $files = [
+            'working_experience_document' => 'imagesapi/work.pdf',
+            'visa_documents' => 'imagesapi/refusal.pdf',
+            'study_permit_documents' => 'imagesapi/permit.pdf',
+        ];
+        DB::table('student')->where('id', 51)->update($files);
+
+        $this->postJson('/student/store-profile', ['tab3' => 1, 'position' => 'Analyst'])->assertOk();
+        $this->postJson('/student/store-profile', ['tab5' => 1, 'visa_details' => 'Saved details'])->assertOk();
+
+        $this->assertDatabaseHas('student', $files + [
+            'id' => 51,
+            'position' => 'Analyst',
+            'visa_details' => 'Saved details',
+        ]);
+    }
 }
 
 
