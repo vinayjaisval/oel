@@ -18,4 +18,20 @@ class StudentDocumentFile
                 ? $file
                 : null;
     }
+
+    public static function publicUrl(?string $storedPath): ?string
+    {
+        if (!$storedPath || !str_starts_with($storedPath, 'imagesapi/') || str_contains($storedPath, "\0")) {
+            return null;
+        }
+
+        $segments = explode('/', $storedPath);
+        foreach ($segments as $segment) {
+            if ($segment === '' || $segment === '.' || $segment === '..' || str_contains($segment, '\\')) {
+                return null;
+            }
+        }
+
+        return asset(implode('/', array_map('rawurlencode', $segments)));
+    }
 }

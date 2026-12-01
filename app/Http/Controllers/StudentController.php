@@ -645,7 +645,6 @@ class StudentController extends Controller
             ->where('student_documents.student_id', $student_id)
             ->get()
             ->each(function ($document) {
-                $document->file_missing = StudentDocumentFile::path($document->image_url) === null;
                 $document->view_url = route('student-view-document', $document->id);
             });
         [$other, $typed] = $documents->partition(fn ($document) => (string) $document->document_type === '0');
@@ -989,7 +988,11 @@ class StudentController extends Controller
     {
         $document = $this->ownedStudentRow('student_documents', $id);
         $path = StudentDocumentFile::path($document->image_url);
-        abort_if($path === null, 404);
+        if ($path === null) {
+            $url = StudentDocumentFile::publicUrl($document->image_url);
+            abort_if($url === null, 404);
+            return redirect()->away($url, 302, ['Cache-Control' => 'private, no-store']);
+        }
 
         $mime = mime_content_type($path);
         if (!in_array($mime, ['application/pdf', 'image/jpeg', 'image/png', 'image/gif'], true)) {

@@ -1791,16 +1791,8 @@
                         tr.append($('<td>').text(item.student_id ?? null));
                         tr.append($('<td>').text(item.name ?? item.document_type ?? null));
                         tr.append($('<td>').text(item?.image_name?.toUpperCase() ?? ''));
-                        const fileCell = $('<td>');
-                        if (item.file_missing) {
-                            fileCell.text('File missing ? please re-upload. ');
-                            fileCell.append($('<button type="button" class="btn btn-sm btn-primary">').text('Upload')
-                                .on('click', () => $('#document input[type="file"]').trigger('click')));
-                        } else {
-                            fileCell.append($('<a class="badge badge-success" target="_blank" rel="noopener">')
-                                .attr('href', item.view_url).text('View'));
-                        }
-                        tr.append(fileCell);
+                        tr.append($('<td>').append($('<a class="badge badge-success" target="_blank" rel="noopener">')
+                            .attr('href', item.view_url).text('View')));
                         tr.append($('<td>').html(`<a href="#" class="btn btn-warning delete-document" data-id="${item.id}"><i class="fa-solid fa-trash"></i></a>`));
                         tableBody.append(tr);
                     });

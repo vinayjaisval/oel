@@ -493,15 +493,9 @@
                                 @foreach ($student_document as $item)
                                 <div class="col-12 col-md-6 col-lg-3 mb-4">
                                     <div class="document-container">
-                                        <!-- Check if it's an image -->
-                                        @if(!\App\Support\StudentDocumentFile::path($item->image_url))
-                                            <p>File missing ? please re-upload.</p>
-                                            <a href="{{ route('student-edit', ['step' => 6]) }}">Upload</a>
-                                        @elseif(in_array(strtolower(pathinfo($item->image_url, PATHINFO_EXTENSION)), ['jpg', 'jpeg', 'png', 'gif']))
-                                            <img src="{{ route('student-view-document', $item->id) }}" alt="{{ $item->document_type }}" style="width: 100%; height: auto; border: 1px solid #ddd;">
-                                        @else
-                                            <iframe src="{{ route('student-view-document', $item->id) }}" alt="{{ $item->document_type }}" frameborder="0" style="width: 100%; height: 300px; border: 1px solid #ddd;"></iframe>
-                                        @endif
+                                        <a href="{{ route('student-view-document', $item->id) }}" target="_blank" rel="noopener">
+                                            {{ $item->image_name ?: 'View document' }}
+                                        </a>
                                     </div>
                                 </div>
                                 @endforeach

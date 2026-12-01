@@ -112,6 +112,22 @@ class StudentPortalHardeningTest extends TestCase
         }
     }
 
+    public function test_public_document_audit_only_reports_id_and_status(): void
+    {
+        $http = \Illuminate\Support\Facades\Http::class;
+        $http::fake(['*/imagesapi/*' => $http::response('hidden body', 404)]);
+        DB::table('student_documents')->insert([
+            ['id' => 1, 'student_id' => 51, 'image_url' => 'imagesapi/test file.pdf'],
+            ['id' => 2, 'student_id' => 51, 'image_url' => 'imagesapi/../outside.pdf'],
+        ]);
+
+        $this->get('/student/view-document/1')->assertRedirect(asset('imagesapi/test%20file.pdf'));
+        $this->artisan('student-documents:list-missing', ['--live-urls' => true])
+            ->expectsOutput('1 404')->expectsOutput('2 0')->doesntExpectOutput('hidden body')->assertExitCode(0);
+        $http::assertSent(fn ($request) => $request->method() === 'HEAD');
+        $http::assertSentCount(1);
+    }
+
     public function test_work_and_background_keep_saved_document_references_without_replacements(): void
     {
         $columns = [
