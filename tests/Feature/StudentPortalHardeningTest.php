@@ -245,6 +245,23 @@ class StudentPortalHardeningTest extends TestCase
         $this->assertAuthenticatedAs($admin);
     }
 
+    public function test_student_portal_renders_full_pages_and_ajax_fragments_at_the_same_url(): void
+    {
+        DB::statement('CREATE TABLE tbl_three_sixtee (sba_id INTEGER, joining_date TEXT, visa_application TEXT)');
+
+        $this->get('/student/oel-360')
+            ->assertOk()
+            ->assertSee('data-student-shell', false)
+            ->assertSee('student-profile.css?v=', false)
+            ->assertSee('aria-current="page"', false)
+            ->assertSee('data-student-page="student-oel-360"', false);
+
+        $this->get('/student/oel-360', ['X-Student-Portal' => 'partial'])
+            ->assertOk()
+            ->assertSee('data-student-page="student-oel-360"', false)
+            ->assertDontSee('data-student-shell', false);
+    }
+
     private function setRoles(User $user, string $name): void
     {
         $user->setRelation('roles', collect([new \Spatie\Permission\Models\Role(['name' => $name, 'guard_name' => 'web'])]));

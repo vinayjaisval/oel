@@ -1,4 +1,4 @@
-@extends('admin.include.app')
+@extends('admin.student.portal')
 @section('style')
     <style>
         .octicon.octicon-light-bulb {
@@ -9,25 +9,13 @@
             width: 99%;
             text-align: center;
         }
-        .dropdown-menu{
-        min-width: 900px !important;
-    }
     </style>
-    <script src="https://ajax.googleapis.com/ajax/libs/jquery/2.1.1/jquery.min.js"></script>
-    <script src="https://stackpath.bootstrapcdn.com/bootstrap/4.1.1/js/bootstrap.bundle.min.js"></script>
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/bootstrap-select/1.13.1/js/bootstrap-select.min.js"></script>
-    <link href="https://cdn.jsdelivr.net/npm/sweetalert2@11.12.2/dist/sweetalert2.min.css" rel="stylesheet">
-    <link rel="stylesheet" href="{{ asset('assets/css/select2.min.css') }}">
-    <link rel="stylesheet" href="{{ asset('assets/css/bootstrap-select.css') }}">
 @endsection
 @section('main-content')
     <div class="row">
         <!-- Lightbox -->
         <div class="col-lg-12">
             <div class="card">
-                <div class="card-header">
-                    <h4 class="card-title mb-0">Student Profile</h4>
-                </div>
                 @if (session('message'))
                     <div class="alert alert-success" role="alert">
                         <h4 class="text-center">{{ session('message') }}</h4>
@@ -1426,7 +1414,7 @@
 @endsection
 @section('scripts')
 <script>
-    document.addEventListener("DOMContentLoaded", function () {
+    $(function () {
         const attendedFrom = document.getElementById('attended_from');
         const attendedTo = document.getElementById('attended_to');
         attendedFrom.addEventListener('change', function () {
@@ -1448,9 +1436,9 @@
         });
     });
 </script>
-<script src="https://cdn.jsdelivr.net/npm/sweetalert2@11.12.2/dist/sweetalert2.all.min.js"></script>
+<script src="{{ asset('assets/plugins/sweetalert/sweetalert2.all.min.js') }}"></script>
 <script>
-    document.addEventListener('DOMContentLoaded', function () {
+    $(function () {
           const gradingSchemeSelect = document.getElementById('grading_scheme_id');
           const gradingInput = document.getElementById('lead-grading_number');
 
@@ -1536,7 +1524,6 @@
         }
     });
 </script>
-    <script src="{{ asset('assets/js/jquery-3.7.1.js') }}"></script>
     <script>
         $(document).ready(function() {
             var assetBaseUrl = "{{ asset('') }}/";
@@ -1597,7 +1584,7 @@
                     console.error(xhr.responseText);
                 });
             }
-            $(document).on('click', '.test-score-delete', function() {
+            $('[data-student-page="student-edit"]').on('click', '.test-score-delete', function() {
                 var id = $(this).data('id');
                 Swal.fire({
                     title: 'Are you sure?',
@@ -1800,7 +1787,7 @@
                     console.error(error);
                 });
             }
-            $(document).on('click', '.delete-document', function(event) {
+            $('[data-student-page="student-edit"]').on('click', '.delete-document', function(event) {
                 event.preventDefault();
                 var id = $(this).data('id');
                 deleteDocument(id);
@@ -1889,7 +1876,7 @@
                     response.success ? get_school_attendend() : $('.last-attended-school').empty();
                 });
             });
-            $(document).on('click', '.last_attended', function(event){
+            $('[data-student-page="student-edit"]').on('click', '.last_attended', function(event){
                 event.preventDefault();
                 var student_id = $(this).attr('student-id');
                 Swal.fire({
@@ -1941,7 +1928,7 @@
                     $('.lead_documents_id').html(`<option disabled>--Select Document--</option>${documents.map(({id, name}) => `<option value="${id}">${name}</option>`).join('')}`);
                 });
             }
-            $(document).on('click', '.delete-attendance', function(){
+            $('[data-student-page="student-edit"]').on('click', '.delete-attendance', function(){
                 var id = $(this).data('id');
                 Swal.fire({
                     title: 'Are you sure?',
@@ -2281,7 +2268,7 @@
                     }
                 });
             });
-            $(document).on('click', '.test-score-edit', function(){
+            $('[data-student-page="student-edit"]').on('click', '.test-score-edit', function(){
                 var id = $(this).data('id');
                 $.ajax({
                     url: '{{ url('student/edit-test-score')}}/'+id,

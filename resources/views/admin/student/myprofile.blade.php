@@ -1,4 +1,4 @@
-@extends('admin.include.app')
+@extends('admin.student.portal')
 @section('style')
     <style>
     .octicon.octicon-light-bulb {
@@ -16,9 +16,6 @@
         <!-- Lightbox -->
         <div class="col-lg-12">
             <div class="card">
-                <div class="card-header">
-                    <h4 class="card-title mb-0">Oel 360</h4>
-                </div>
                 <div class="card-body">
                     <div class="wizard">
                         <ul class="nav nav-tabs justify-content-center" id="myTab" role="tablist">
@@ -514,8 +511,8 @@
     </div>
 @endsection
 @section('scripts')
-<script src="{{ asset('assets/js/jquery-3.7.1.js') }}"></script>
 <script>
+(() => {
      function handleNext() {
                 const activeTab = $('.tab-pane.active');
                 const nextTab = activeTab.next('.tab-pane');
@@ -540,5 +537,6 @@
     }
     $('.previous').on('click', handlePrevious);
     $('.next').on('click', handleNext);
+})();
 </script>
 @endsection

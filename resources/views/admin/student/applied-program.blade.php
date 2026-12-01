@@ -1,4 +1,4 @@
-@extends('admin.include.app')
+@extends('admin.student.portal')
 @section('main-content')
 <div class="main-content">
    <!--card section check from here-->
@@ -10,7 +10,6 @@
                   <div class="row">
                      <div class="col-md-12 my-4" id="financials">
                         <div class="r-w-s">
-                           <h3 class="mb-20 c-desc-t-h-r">Applied Program List</h3>
                            <div class="row">
                               <div class="col-md-12 table-responsive">
                                  <table class="table table-hover">
