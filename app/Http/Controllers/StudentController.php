@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\StudentDocumentFile;
+use App\Support\StudentDocumentUploads;
 
 use App\Models\{
     Country,
@@ -495,34 +496,12 @@ class StudentController extends Controller
                 ]);
             return response()->json(['success' => 'Data inserted Successfully']);
         } elseif ($request->tab6) {
-            $eudcation_level = EducationHistory::where('student_id', $student->id)->select('education_level_id')->first();
-            $document = Documents::where('program_level_id', $eudcation_level->education_level_id)->count();
-            if ($request->document) {
-                $images = $request->file('document');
-                foreach ($images as $uploadedImage) {
-                    $imageName = time() . '_' . $uploadedImage->getClientOriginalName();
-                    $imagePath = 'imagesapi/' . $imageName;
-                    $uploadedImage->move(public_path('imagesapi/'), $imageName);
-                    DB::table('student_documents')
-                        ->insert([
-                            'student_id' => $student->id,
-                            'document_type' => $request->visa_document_type,
-                            'image_url' => $imagePath,
-                            'file_type' => $imageName,
-                            'file_client_name' => $imageName,
-                            'image_name' => $uploadedImage->getClientOriginalName(),
-                        ]);
-                    // DB::table('student_documents')
-                    // ->updateOrInsert(
-                    //     ['student_id' => $student->id, 'document_type' => $request->visa_document_type],
-                    //     [
-                    //         'image_url' => $imagePath,
-                    //         'file_type' => $imageName,
-                    //         'file_client_name' => $imageName,
-                    //     ]
-                    // );
-                }
+            if ($request->has('document') || $request->has('visa_document_type')) {
+                app(StudentDocumentUploads::class)->upload($student->id, $request);
+                return response()->json(['status' => true, 'success' => 'Document uploaded']);
             }
+            $educationLevel = EducationHistory::where('student_id', $student->id)->value('education_level_id');
+            $document = Documents::where('program_level_id', $educationLevel)->count();
             $student_email = Auth::user()->email;
             DB::table('student_by_agent')
                 ->Where('email', $student_email)

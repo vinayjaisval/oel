@@ -701,6 +701,11 @@
                                 </div>
 
                                 <form id="document">
+                                    <div data-document-errors class="note n-bad" role="alert" hidden></div>
+                                    <div class="fld mb-3" data-document-label hidden>
+                                        <label for="document-label" class="req">Document name</label>
+                                        <input id="document-label" name="doc_label" class="inp" maxlength="255">
+                                    </div>
                                     <div class="row">
                                         <div class="col-6">
                                             <div class="form-floating">
@@ -715,7 +720,7 @@
                                         </div>
                                         <div class="col-6">
                                             <div class="form-floating">
-                                                <input type="file"  class="form-control " name ="document[]" id="lead-document" multiple placeholder="Document">
+                                                <input type="file"  class="form-control " name ="document[]" id="lead-document" multiple accept=".pdf,.jpg,.jpeg,.png" placeholder="Document">
                                                 <input type="hidden" name="tab6" value="tab6">
                                                 <label for="lead-address" class="form-label">Document</label>
                                             </div>
@@ -1634,6 +1639,8 @@
                 var student_id = $('.last_attended').attr('student-id');
 
                 const staticOptions = [
+    { value: "passport", name: "Passport (front & back)" },
+    { value: "english_scorecard", name: "English test scorecard / MOI" },
     { value: "provisional_final_degree", name: "Provisional/Final Degree Certificate" },
     { value: "consolidated_marksheets", name: "Consolidated Mark Sheets" },
     { value: "statement_of_purpose", name: "Statement of Purpose/Essay" },
@@ -1646,6 +1653,9 @@
     { value: "power_of_attorney", name: "Power of Attorney" },
     { value: "additional_documents", name: "Additional Documents" }
 ];
+                const type = $('#lead-visa_document_type');
+                type.empty().append(new Option('Choose document type', ''));
+                staticOptions.forEach(option => type.append(new Option(option.name, option.value)));
                 if(program_level_id){
                     $.get(`{{ route('student.fetch-documents') }}?program_level_id=${program_level_id}&student_id=${student_id}`, function(data) {
                         $('.school-attended, .program_sub_level, #lead-visa_document_type').empty();
@@ -1776,7 +1786,7 @@
                     $.each(response.student_documents_data.concat(response.documents), function(index, item) {
                         var tr = $('<tr>');
                         tr.append($('<td>').text(item.student_id ?? null));
-                        tr.append($('<td>').text(item.name ?? item.document_type ?? null));
+                        tr.append($('<td>').text(item.doc_label || item.name || item.document_type || 'Document type missing'));
                         tr.append($('<td>').text(item?.image_name?.toUpperCase() ?? ''));
                         tr.append($('<td>').append($('<a class="badge badge-success" target="_blank" rel="noopener">')
                             .attr('href', item.view_url).text('View')));
@@ -2318,43 +2328,49 @@
                 });
             });
 
+            const documentForm = document.getElementById('document');
+            const documentType = documentForm.elements.visa_document_type;
+            const documentLabel = documentForm.querySelector('[data-document-label]');
+            const documentErrors = documentForm.querySelector('[data-document-errors]');
+            const documentFile = document.getElementById('lead-document');
+            const syncDocumentType = () => {
+                documentLabel.hidden = documentType.value !== 'additional_documents';
+                documentLabel.querySelector('input').required = !documentLabel.hidden;
+            };
+            documentType.addEventListener('change', syncDocumentType);
             $('.documentForm').on('click', function(event) {
                 event.preventDefault();
-                $('.documentForm').addClass('disabled');
-                var student_id = $('.last_attended').attr('student-id');
-                var formData = new FormData($('#document')[0]);
-                formData.append('student_id', student_id);
+                const button = $(this);
+                button.addClass('disabled');
+                documentErrors.hidden = true;
+                documentFile.removeAttribute('aria-invalid');
+                documentForm.elements.doc_label.removeAttribute('aria-invalid');
                 setupCSRF();
                 $.ajax({
                     url: '{{ route('student/student-store') }}',
                     type: 'POST',
-                    data: formData,
+                    data: new FormData(documentForm),
+                    headers: { Accept: 'application/json' },
                     processData: false,
                     contentType: false,
-                    success: function(response) {
-                        $('#document')[0].reset();
-                        documents_list();
-                        if (response.status) {
-                            Swal.fire({
-                                title: 'Success!',
-                                text: response.success,
-                                icon: 'success',
-                                confirmButtonText: 'Ok'
-                            }).then(function() {
-                                if(response.redirect){
-                                    setTimeout(() => {
-                                        window.location.href = "{{ route('student-profile') }}";
-                                    }, 2000);
-                                }
-                            });
-                        }
-                        $('.documentForm').removeClass('disabled');
-                    },
-                    error: function(xhr) {
-                        $('.documentForm').removeClass('disabled');
-                        var response = JSON.parse(xhr.responseText);
-                    }
-                });
+                }).done(() => {
+                    documentFile.value = '';
+                    documentForm.elements.doc_label.value = '';
+                    documents_list();
+                    Swal.fire('Saved', 'Document uploaded', 'success');
+                }).fail(xhr => {
+                    const errors = xhr.responseJSON?.errors || {};
+                    documentErrors.textContent = xhr.status === 419
+                        ? 'Your session expired, please log in again.'
+                        : Object.values(errors).flat().join(' ') || (xhr.status === 0
+                            ? "Couldn't save, check your connection. Select Upload to retry."
+                            : "Couldn't upload this document. Please try again.");
+                    documentErrors.hidden = false;
+                    const invalid = errors.doc_label ? documentForm.elements.doc_label
+                        : errors.visa_document_type ? documentType : documentFile;
+                    invalid.setAttribute('aria-invalid', 'true');
+                    invalid.focus();
+                }).always(() => button.removeClass('disabled'));
             });
             function toggleDetails(inputName, inputId, detailClass) {
                 $(`input[name="${inputName}"]`).on('change', function() {

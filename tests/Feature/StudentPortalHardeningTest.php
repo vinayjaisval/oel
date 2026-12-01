@@ -262,6 +262,40 @@ class StudentPortalHardeningTest extends TestCase
             ->assertDontSee('data-student-shell', false);
     }
 
+    public function test_document_upload_rejects_duplicate_content_invalid_mime_and_duplicate_other_names(): void
+    {
+        foreach (['document_type', 'file_type', 'file_client_name', 'image_name', 'file_hash', 'doc_label'] as $column) {
+            DB::statement("ALTER TABLE student_documents ADD COLUMN {$column} TEXT");
+        }
+        DB::statement('CREATE TABLE documents (id INTEGER PRIMARY KEY, name TEXT)');
+
+        $upload = function ($type, $contents, $name = 'sample.pdf', $label = null) {
+            return $this->post('/student/store-profile', [
+                'tab6' => 1,
+                'visa_document_type' => $type,
+                'document' => [\Illuminate\Http\UploadedFile::fake()->createWithContent($name, $contents)],
+                'doc_label' => $label,
+            ], ['Accept' => 'application/json']);
+        };
+
+        try {
+            $upload('cv', "%PDF-1.7\nfirst")->assertOk();
+            $upload('statement_of_purpose', "%PDF-1.7\nfirst", 'renamed.pdf')
+                ->assertUnprocessable()->assertJsonValidationErrors('document');
+            $upload('cv', 'plain text')->assertUnprocessable()->assertJsonValidationErrors('document.0');
+            $upload('cv', "%PDF-1.7\nreplacement")->assertOk();
+            $this->assertSame(1, DB::table('student_documents')->where('document_type', 'cv')->count());
+            $upload('additional_documents', "%PDF-1.7\nother", 'example.pdf', 'Gap certificate')->assertOk();
+            $upload('additional_documents', "%PDF-1.7\nother again", 'example.pdf', 'GAP CERTIFICATE')
+                ->assertUnprocessable()->assertJsonValidationErrors('doc_label');
+        } finally {
+            foreach (DB::table('student_documents')->pluck('image_url') as $storedPath) {
+                $path = \App\Support\StudentDocumentFile::path($storedPath);
+                if ($path !== null) unlink($path);
+            }
+        }
+    }
+
     private function setRoles(User $user, string $name): void
     {
         $user->setRelation('roles', collect([new \Spatie\Permission\Models\Role(['name' => $name, 'guard_name' => 'web'])]));
