@@ -640,7 +640,7 @@ class StudentController extends Controller
 
     public function get_student_document(Request $request)
     {
-        $student_id = Student::where('user_id', Auth::user()->id)->pluck('id')->first();
+        $student_id = $this->currentStudentId();
         $student_documents = DB::table('student_documents')
             ->select('student_documents.id', 'student_documents.student_id','student_documents.document_type', 'documents.name', 'student_documents.image_url')
             ->join('documents', 'student_documents.document_type', '=', 'documents.id')
@@ -656,9 +656,9 @@ class StudentController extends Controller
         $user_id = Auth::user()->id;
         $student = Student::where('user_id', $user_id)->firstOrFail();
         $student_id = $student->id;
-        $test_score = AdditionalQualification::where('student_id', $student_id)
-            ->where('type', 'GRE')
-            ->first();
+        $scores = AdditionalQualification::where('student_id', $student_id)->where('type', 'GRE');
+        $id = $request->route('id');
+        $test_score = $id === null ? $scores->first() : $scores->whereKey($id)->firstOrFail();
         if ($request->result_receive == 0) {
             $dataToUpdate = [
                 'student_id' => $student_id,
@@ -716,7 +716,9 @@ class StudentController extends Controller
         $user_id = Auth::user()->id;
         $student = Student::where('user_id', $user_id)->firstOrFail();
         $student_id = $student->id;
-        $test_score = AdditionalQualification::where('student_id', $student_id)->where('type', 'GMAT')->first();
+        $scores = AdditionalQualification::where('student_id', $student_id)->where('type', 'GMAT');
+        $id = $request->route('id');
+        $test_score = $id === null ? $scores->first() : $scores->whereKey($id)->firstOrFail();
         if ($request->gmat_result_receive == 0) {
             $dataToUpdate = [
                 'student_id' => $student_id,
@@ -773,13 +775,39 @@ class StudentController extends Controller
     
 
 
+    private function currentStudentId(): int
+    {
+        return Student::where('user_id', Auth::id())->firstOrFail(['id'])->id;
+    }
+
+    private function ownedStudentRows(string $table)
+    {
+        return DB::table($table)->where('student_id', $this->currentStudentId());
+    }
+
+    private function ownedStudentRow(string $table, $id): object
+    {
+        $row = $this->ownedStudentRows($table)->where('id', $id)->first();
+        abort_if($row === null, 404);
+
+        return $row;
+    }
+
     public function edit_test_score(Request $request, $id)
     {
-        $edit_test_score = DB::table('test_scores')->where('id', $id)->first();
+        $edit_test_score = $this->ownedStudentRow('test_scores', $id);
         return response()->json($edit_test_score);
     }
     public function update_test_score(Request $request)
     {
+        if ($request->update_test_score) {
+            $scoreQuery = $this->ownedStudentRows('test_scores')->where('id', $request->test_score_id);
+            $test_score = $scoreQuery->first();
+            abort_if($test_score === null, 404);
+        } elseif ($request->route('id') !== null) {
+            $this->ownedStudentRow('test_scores', $request->route('id'));
+        }
+
         if ((isset($request->eng_prof_level_result) && $request->eng_prof_level_result == 1) || (isset($request->eng_prof_level_result) && $request->ielts_waiver == 0)) {
             $validator = Validator::make($request->all(), [
                 'exam_date' => 'required_without:exam_date_edit',
@@ -795,7 +823,6 @@ class StudentController extends Controller
             }
         }
         if ($request->update_test_score) {
-            $test_score =  DB::table('test_scores')->where('id', $request->test_score_id)->first();
             if ($request->hasFile('exam_document_edit')) {
                 $file = $request->file('exam_document_edit');
                 $filename = time() . '_' . $file->getClientOriginalName();
@@ -808,7 +835,7 @@ class StudentController extends Controller
                     }
                 }
             }
-            DB::table('test_scores')->where('id', $request->test_score_id)->update([
+            $scoreQuery->update([
                 'student_id' => $test_score->student_id,
                 'type' => $test_score->type,
                 'exam_date' => $request->exam_date_edit,
@@ -915,13 +942,8 @@ class StudentController extends Controller
     }
     public function delete_attendended(Request $request, $id)
     {
-        $schoolAttended = DB::table('school_attended')->where('id', $id)->first();
-        if ($schoolAttended) {
-            DB::table('school_attended')->where('id', $id)->delete();
-            return response()->json(['success' => 'Deleted Successfully']);
-        } else {
-            return response()->json(['error' => 'Id is not exist']);
-        }
+        abort_unless($this->ownedStudentRows('school_attended')->where('id', $id)->delete(), 404);
+        return response()->json(['success' => 'Deleted Successfully']);
     }
 
 
@@ -950,12 +972,14 @@ class StudentController extends Controller
      */
     public function delete_document(Request $request, $id = null)
     {
-        $document = DB::table('student_documents')->where('id', $request->id)->first();
+        $documents = $this->ownedStudentRows('student_documents')->where('id', $id ?? $request->id);
+        $document = $documents->first();
+        abort_if($document === null, 404);
         if ($document) {
             if (file_exists($document->image_url)) {
                 unlink($document->image_url);
             }
-            DB::table('student_documents')->where('id', $request->id)->delete();
+            $documents->delete();
             $data = [
                 'success' => 'Deleted Successfully',
             ];
@@ -969,18 +993,8 @@ class StudentController extends Controller
 
     public function delete_test_score($id)
     {
-        $test_score = DB::table('test_scores')->where('id', $id)->first();
-        if ($test_score) {
-            DB::table('test_scores')->where('id', $id)->delete();
-            $data = [
-                'success' => 'Deleted Successfully',
-            ];
-        } else {
-            $data = [
-                'error' => 'Id is not exist',
-            ];
-        }
-        return response()->json($data);
+        abort_unless($this->ownedStudentRows('test_scores')->where('id', $id)->delete(), 404);
+        return response()->json(['success' => 'Deleted Successfully']);
     }
     /**
      * Update the specified resource in storage.
@@ -1670,7 +1684,7 @@ class StudentController extends Controller
 
     public function get_student_attendence($id)
     {
-        $school_attended = SchoolAttended::where('id', $id)->first();
+        $school_attended = $this->ownedStudentRow('school_attended', $id);
         return response()->json(['success' => true, 'school_attended' => $school_attended]);
     }
 
