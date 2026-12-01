@@ -122,7 +122,50 @@
     .student-content .container { max-width: 100%; }
     .student-content .table-responsive { overflow-x: auto; }
     .student-content .offcanvas { max-width: 100vw; }
-    .student-content .octicon.octicon-light-bulb { position: static; width: auto; }
+    .student-content .wizard .nav-tabs {
+        gap: 12px;
+        margin: 0;
+    }
+    .student-content .wizard .nav-item {
+        text-align: center;
+    }
+    .student-content .wizard .nav-item::after, .student-content .wizard .nav-item > br {
+        display: none;
+    }
+    .student-content .wizard .nav-item .nav-link {
+        position: static;
+        transform: none;
+        width: 36px;
+        height: 36px;
+        border: 1px solid var(--line2);
+        background: var(--navyBg);
+        color: var(--navy);
+        font-size: 14px;
+        font-weight: 700;
+        box-shadow: none;
+        animation: none;
+    }
+    .student-content .wizard .nav-item .nav-link.active {
+        background: var(--navy);
+        color: var(--onNavy);
+    }
+    .student-content .octicon.octicon-light-bulb {
+        display: block;
+        position: static;
+        width: auto;
+        margin-block-start: 4px;
+    }
+    .student-content .btn-primary, .student-content .btn-info, .student-content .btn-success {
+        background: var(--navy);
+        border-color: var(--navy);
+        color: var(--onNavy);
+    }
+    .student-content .btn-warning {
+        background: var(--cta);
+        border-color: var(--cta);
+        color: #fff;
+    }
+    .student-content td { overflow-wrap: anywhere; }
     .student-content > .row { margin-inline: 0; }
     .student-content h1 { margin-block-end: 12px; }
     .student-content [role="tablist"] { flex-wrap: wrap; row-gap: 8px; }
@@ -142,7 +185,8 @@
     .student-backdrop { display: none; }
 
     @media (max-width: 860px) {
-        .student-content { padding: 12px; }
+        .student-content { padding: 10px; }
+        .student-content .card-body { padding: 14px; }
         .app.nav .student-backdrop {
             display: block;
             position: fixed;
@@ -152,5 +196,13 @@
             background: rgb(15 21 48 / .45);
         }
         .student-content .offcanvas { width: min(100vw, 440px) !important; }
+    }
+    @media (max-width: 575px) {
+        .ptabs a { padding-inline: 8px; font-size: 13px; }
+        .student-content .wizard .nav-item { flex: 1 1 25% !important; }
+        .student-content .wizard .tab-pane form .row > [class*="col-"],
+        .student-content .offcanvas form .row > [class*="col-"] {
+            width: 100%;
+        }
     }
 }
