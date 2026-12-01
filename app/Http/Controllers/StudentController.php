@@ -1631,9 +1631,8 @@ class StudentController extends Controller
                 'program.university_name:id,university_name',
                 'payments'
             ])
-            ->when(auth()->user()->role == 'student', function ($query) {
-                $query->orWhere('payment_type_remarks', 'applied_program_pay_later')
-                    ->orWhere('payment_type_remarks', 'applied_program');
+            ->when($student_user->admin_type === 'student' || $student_user->hasRole('student'), function ($query) {
+                $query->whereIn('payment_type_remarks', ['applied_program_pay_later', 'applied_program']);
             })
             ->where('user_id', $student_id->user_id)
             ->get()
@@ -1646,23 +1645,14 @@ class StudentController extends Controller
 
     public function delete_program($id)
     {
-            if (empty($id)) {
-                abort(404);
-            }
-            $program_applied = PaymentsLink::with([
-                'program:id,name,school_id',
-                'program.university_name:id,university_name',
-                'payments'
-            ])
-            ->when(auth()->user()->role == 'student', function ($query) {
-                $query->orWhere('payment_type_remarks', 'applied_program_pay_later')
-                    ->orWhere('payment_type_remarks', 'applied_program');
+        $user = Auth::user();
+        $program = PaymentsLink::where('user_id', $user->id)
+            ->when($user->admin_type === 'student' || $user->hasRole('student'), function ($query) {
+                $query->whereIn('payment_type_remarks', ['applied_program_pay_later', 'applied_program']);
             })
-            ->where('user_id', auth()->user()->id)
-            ->find($id);
-        if ($program_applied) {
-            $program_applied->delete();
-        }
+            ->findOrFail($id);
+        $program->delete();
+
         return redirect(url('student/applied-program'));
     }
 

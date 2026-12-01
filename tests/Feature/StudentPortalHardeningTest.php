@@ -155,6 +155,21 @@ class StudentPortalHardeningTest extends TestCase
 
         $this->assertSame([1], $view->getData()['student_document']->pluck('id')->all());
     }
+
+    public function test_applied_programs_include_only_the_students_application_links(): void
+    {
+        DB::statement('CREATE TABLE tbl_three_sixtee (sba_id INTEGER, application TEXT, visa_application TEXT)');
+        DB::statement('CREATE TABLE payments (id INTEGER PRIMARY KEY, fallowp_unique_id TEXT)');
+        DB::statement('CREATE TABLE payments_link (id INTEGER PRIMARY KEY, user_id INTEGER, program_id INTEGER, payment_type_remarks TEXT)');
+        DB::statement('CREATE TABLE program (id INTEGER PRIMARY KEY, name TEXT, school_id INTEGER)');
+        DB::table('payments_link')->insert([
+            ['id' => 1, 'user_id' => 7, 'program_id' => 10, 'payment_type_remarks' => 'applied_program'],
+            ['id' => 2, 'user_id' => 7, 'program_id' => 11, 'payment_type_remarks' => 'applied_program_pay_later'],
+            ['id' => 3, 'user_id' => 8, 'program_id' => 12, 'payment_type_remarks' => 'applied_program_pay_later'],
+            ['id' => 4, 'user_id' => 7, 'program_id' => 13, 'payment_type_remarks' => 'other'],
+        ]);
+
+        $controller = app(\App\Http\Controllers\StudentController::class);
+        $this->assertSame([1, 2], $controller->applied_program()->getData()['program_applied']->pluck('id')->all());
+    }
 }
-
-
