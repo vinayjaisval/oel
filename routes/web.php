@@ -28,14 +28,6 @@
 use Illuminate\Support\Facades\Artisan;
 use App\Http\Controllers\StaticPageController;
 
-// TEMP: visual-verification only, removed immediately after screenshotting.
-if (app()->environment('local')) {
-    Route::get('/__verify_login', function () {
-        \Illuminate\Support\Facades\Auth::loginUsingId(1);
-        return redirect('/admin/universities');
-    });
-}
-
 Route::get('/clear-all', [StaticPageController::class, 'clearAll']);
 
     Route::fallback([StaticPageController::class, 'fallback']);
