@@ -843,6 +843,7 @@ Route::get('check-eligibility', [FrontendController::class, 'check_eligibility']
             Route::get('delete-student-document/{id?}', [StudentController::class, 'delete_document'])->name('delete-student-document');
             Route::get('get-student-attendence/{id?}', [StudentController::class, 'get_student_attendence'])->name('get-student-attendence');
             Route::POST('get-student-test-score/{id?}', [StudentController::class, 'get_student_test_score'])->name('get-student-test-score');
+            Route::get('view-document/{id}', [StudentController::class, 'view_document'])->name('student-view-document');
             Route::get('get-student-document', [StudentController::class, 'get_student_document'])->name('get-student-document');
             Route::post('fetch-eng-prof-level-score', [StudentController::class, 'fetch_eng_prof_level_score'])->name('fetch-eng-prof-level-score');
         });

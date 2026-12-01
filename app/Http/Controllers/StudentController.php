@@ -2,6 +2,8 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\StudentDocumentFile;
+
 use App\Models\{
     Country,
     EducationHistory,
@@ -641,14 +643,18 @@ class StudentController extends Controller
     public function get_student_document(Request $request)
     {
         $student_id = $this->currentStudentId();
-        $student_documents = DB::table('student_documents')
-            ->select('student_documents.id', 'student_documents.student_id','student_documents.document_type', 'documents.name', 'student_documents.image_url')
-            ->join('documents', 'student_documents.document_type', '=', 'documents.id')
-            ->where('student_documents.student_id', $student_id)->get();
-            // dd($student_documents);
-        $student_documents_data = DB::table('student_documents')->where('document_type', 0)
-            ->where('student_documents.student_id',  $student_id)->get();
-        return response()->json(['success' => true, 'documents' => $student_documents, 'student_documents_data' => $student_documents_data]);
+        $documents = DB::table('student_documents')
+            ->select('student_documents.*', 'documents.name')
+            ->leftJoin('documents', 'student_documents.document_type', '=', 'documents.id')
+            ->where('student_documents.student_id', $student_id)
+            ->get()
+            ->each(function ($document) {
+                $document->file_missing = StudentDocumentFile::path($document->image_url) === null;
+                $document->view_url = route('student-view-document', $document->id);
+            });
+        [$other, $typed] = $documents->partition(fn ($document) => (string) $document->document_type === '0');
+
+        return response()->json(['success' => true, 'documents' => $typed->values(), 'student_documents_data' => $other->values()]);
     }
     
     public function update_gre_exam_data(Request $request)
@@ -975,20 +981,32 @@ class StudentController extends Controller
         $documents = $this->ownedStudentRows('student_documents')->where('id', $id ?? $request->id);
         $document = $documents->first();
         abort_if($document === null, 404);
-        if ($document) {
-            if (file_exists($document->image_url)) {
-                unlink($document->image_url);
-            }
-            $documents->delete();
-            $data = [
-                'success' => 'Deleted Successfully',
-            ];
-        } else {
-            $data = [
-                'error' => 'Id is not exist',
-            ];
+
+        $file = StudentDocumentFile::path($document->image_url);
+        if ($file !== null && !DB::table('student_documents')->where('image_url', $document->image_url)->where('id', '!=', $document->id)->exists()) {
+            abort_unless(unlink($file), 500);
         }
-        return response()->json($data);
+        $documents->delete();
+
+        return response()->json(['success' => 'Deleted Successfully']);
+    }
+
+    public function view_document($id)
+    {
+        $document = $this->ownedStudentRow('student_documents', $id);
+        $path = StudentDocumentFile::path($document->image_url);
+        abort_if($path === null, 404);
+
+        $mime = mime_content_type($path);
+        if (!in_array($mime, ['application/pdf', 'image/jpeg', 'image/png', 'image/gif'], true)) {
+            return response()->download($path, null, ['Cache-Control' => 'private, no-store']);
+        }
+
+        return response()->file($path, [
+            'Content-Type' => $mime,
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function delete_test_score($id)

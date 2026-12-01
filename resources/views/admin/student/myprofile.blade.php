@@ -494,10 +494,13 @@
                                 <div class="col-12 col-md-6 col-lg-3 mb-4">
                                     <div class="document-container">
                                         <!-- Check if it's an image -->
-                                        @if(in_array(pathinfo($item->image_url, PATHINFO_EXTENSION), ['jpg', 'jpeg', 'png', 'gif', 'svg']))
-                                            <img src="{{ asset($item->image_url) }}" alt="{{ $item->document_type }}" style="width: 100%; height: auto; border: 1px solid #ddd;">
+                                        @if(!\App\Support\StudentDocumentFile::path($item->image_url))
+                                            <p>File missing ? please re-upload.</p>
+                                            <a href="{{ route('student-edit', ['step' => 6]) }}">Upload</a>
+                                        @elseif(in_array(strtolower(pathinfo($item->image_url, PATHINFO_EXTENSION)), ['jpg', 'jpeg', 'png', 'gif']))
+                                            <img src="{{ route('student-view-document', $item->id) }}" alt="{{ $item->document_type }}" style="width: 100%; height: auto; border: 1px solid #ddd;">
                                         @else
-                                            <iframe src="{{ asset($item->image_url) }}" alt="{{ $item->document_type }}" frameborder="0" style="width: 100%; height: 300px; border: 1px solid #ddd;"></iframe>
+                                            <iframe src="{{ route('student-view-document', $item->id) }}" alt="{{ $item->document_type }}" frameborder="0" style="width: 100%; height: 300px; border: 1px solid #ddd;"></iframe>
                                         @endif
                                     </div>
                                 </div>

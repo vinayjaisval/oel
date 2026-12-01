@@ -73,6 +73,43 @@ class StudentPortalHardeningTest extends TestCase
             $this->assertDatabaseHas($table, ['id' => 2, 'student_id' => 52]);
         }
     }
+
+    public function test_document_view_and_delete_use_the_owned_row_and_safe_storage_path(): void
+    {
+        $inside = tempnam(public_path('imagesapi'), 'student-test-');
+        $outside = tempnam(public_path(), 'student-test-');
+
+        try {
+            DB::table('student_documents')->insert([
+                ['id' => 1, 'student_id' => 51, 'image_url' => 'imagesapi/'.basename($inside)],
+                ['id' => 2, 'student_id' => 52, 'image_url' => 'imagesapi/'.basename($inside)],
+                ['id' => 3, 'student_id' => 51, 'image_url' => 'imagesapi/../'.basename($outside)],
+            ]);
+
+            $this->get('/student/view-document/1')->assertOk();
+            $this->get('/student/view-document/2')->assertNotFound();
+            $this->get('/student/view-document/3')->assertNotFound();
+            $this->artisan('student-documents:list-missing')
+                ->expectsOutput('3')
+                ->expectsOutput('Missing student documents: 1')
+                ->assertExitCode(0);
+
+            $this->getJson('/student/delete-student-document/3')->assertOk();
+            $this->assertFileExists($outside);
+            $this->getJson('/student/delete-student-document/1')->assertOk();
+            $this->assertFileExists($inside); // Another row still references it.
+
+            DB::table('student_documents')->where('id', 2)->update(['student_id' => 51]);
+            $this->getJson('/student/delete-student-document/2')->assertOk();
+            $this->assertFileDoesNotExist($inside);
+        } finally {
+            foreach ([$inside, $outside] as $path) {
+                if (is_file($path)) {
+                    unlink($path);
+                }
+            }
+        }
+    }
 }
 
 
