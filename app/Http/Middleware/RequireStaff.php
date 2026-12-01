@@ -7,7 +7,7 @@ use Illuminate\Http\Request;
 
 class RequireStaff
 {
-    private const ROLES = [
+    public const ROLES = [
         'Administrator', 'Sub Admin', 'agent', 'sub_agent', 'Application Punching',
         'Data oprator', 'Sub Data-Operator', 'Digital Marketing', 'visa',
     ];

@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Http\Request;
+use App\Http\Middleware\RequireStaff;
 use App\DataTables\UserDatatable;
 use App\Models\User;
 use App\Models\Agent;
@@ -388,15 +389,26 @@ class UserController extends Controller
         return redirect()->back()->with('error', 'You are not authorized to impersonate users.');
     }
 
-    public function revertToAdmin()
+    public function revertToAdmin(Request $request)
     {
-        $adminUser = Session::get('admin_user');
-        if ($adminUser) {
-            Auth::login($adminUser);
-            Session::forget('admin_user');
+        $storedUser = $request->session()->pull('admin_user');
+        $userId = $storedUser instanceof User ? $storedUser->getKey() : $storedUser;
+        $staff = (is_int($userId) || (is_string($userId) && ctype_digit($userId)))
+            ? User::find($userId)
+            : null;
+
+        if ($staff && (int) $staff->is_active === 1 && $staff->hasAnyRole(RequireStaff::ROLES)) {
+            Auth::login($staff);
+            $request->session()->regenerate();
+
             return redirect()->route('dashboard');
         }
-        return redirect()->back()->with('error', 'Admin user information not found.');
+
+        Auth::logout();
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        return redirect()->route('login');
     }
 
     public function updateUserStatus(Request $request)

@@ -224,7 +224,7 @@ class StudentPortalHardeningTest extends TestCase
 
     public function test_existing_staff_roles_and_revert_continue_to_work(): void
     {
-        DB::statement('CREATE TABLE roles (id INTEGER PRIMARY KEY, name TEXT)');
+        $this->createRevertFixtures();
         DB::statement('CREATE TABLE documents (id INTEGER PRIMARY KEY, name TEXT, program_level_id INTEGER)');
 
         foreach (['Administrator', 'agent', 'sub_agent'] as $role) {
@@ -232,20 +232,56 @@ class StudentPortalHardeningTest extends TestCase
             $staff->id = 9;
             $staff->admin_type = $role;
             $this->setRoles($staff, $role);
-            if ($role === 'Administrator') {
-                $admin = $staff;
-            }
             $this->actingAs($staff)->getJson('/admin/check-education-attended?program_level_id=1&checkedCount=0')
                 ->assertOk()->assertJsonPath('status', true);
         }
 
-        $student = new User();
-        $student->id = 7;
-        $student->admin_type = 'student';
-        $this->setRoles($student, 'student');
-        $this->actingAs($student)->withSession(['admin_user' => $admin])
-            ->get('/admin-management/revert-to-admin')->assertRedirect(route('dashboard'));
-        $this->assertAuthenticatedAs($admin);
+        $student = new User(['id' => 7, 'admin_type' => 'student']);
+        $sessionAdmin = new User(['id' => 9, 'name' => 'Stale session name']);
+        $this->actingAs($student)->withSession(['admin_user' => $sessionAdmin])
+            ->get('/admin-management/revert-to-admin')
+            ->assertRedirect(route('dashboard'))
+            ->assertSessionMissing('admin_user');
+        $this->assertAuthenticatedAs(User::findOrFail(9));
+        $this->assertSame('Current staff name', auth()->user()->name);
+    }
+
+    public function test_revert_logs_out_when_staff_session_is_missing_or_stale(): void
+    {
+        $this->createRevertFixtures();
+
+        foreach ([null, 99, 10, 11] as $invalidUserId) {
+            $student = new User(['id' => 7, 'admin_type' => 'student']);
+            $stale = new User(['id' => $invalidUserId, 'is_active' => 1]);
+            $this->setRoles($stale, 'Administrator');
+
+            $this->actingAs($student)->withSession(['admin_user' => $invalidUserId === null ? null : $stale])
+                ->get('/admin-management/revert-to-admin')
+                ->assertRedirect(route('login'))
+                ->assertSessionMissing('admin_user');
+            $this->assertGuest();
+        }
+    }
+
+    private function createRevertFixtures(): void
+    {
+        DB::statement('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, is_active INTEGER)');
+        DB::statement('CREATE TABLE roles (id INTEGER PRIMARY KEY, name TEXT, guard_name TEXT)');
+        DB::statement('CREATE TABLE model_has_roles (role_id INTEGER, model_id INTEGER, model_type TEXT)');
+        DB::table('users')->insert([
+            ['id' => 9, 'name' => 'Current staff name', 'is_active' => 1],
+            ['id' => 10, 'name' => 'Disabled staff', 'is_active' => 0],
+            ['id' => 11, 'name' => 'Current student', 'is_active' => 1],
+        ]);
+        DB::table('roles')->insert([
+            ['id' => 1, 'name' => 'Administrator', 'guard_name' => 'web'],
+            ['id' => 2, 'name' => 'student', 'guard_name' => 'web'],
+        ]);
+        DB::table('model_has_roles')->insert([
+            ['role_id' => 1, 'model_id' => 9, 'model_type' => User::class],
+            ['role_id' => 1, 'model_id' => 10, 'model_type' => User::class],
+            ['role_id' => 2, 'model_id' => 11, 'model_type' => User::class],
+        ]);
     }
 
     public function test_student_portal_renders_full_pages_and_ajax_fragments_at_the_same_url(): void
