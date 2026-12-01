@@ -110,7 +110,7 @@
                                           <td>
                                              <a class="btn btn-info" data-toggle="tooltip" title="Application Details" href="{{route('apply-program-payment',[App\Models\Student::where('user_id',$item->user_id)->first()->id,$item->program_id,$item->intake_month,$item->intake_year])}}" style="margin-top:5px;"><i class="fa fa-info"></i></a>
                                           </td>
-                                          <td><a class="btn btn-info" href="{{route('delete-program',[$item->id ?? ''])}}" style="margin-top:5px;"><i class="fa-solid fa-trash"></i></a>
+                                          <td><a class="btn btn-info" href="{{route('student.delete-program',[$item->id ?? ''])}}" style="margin-top:5px;"><i class="fa-solid fa-trash"></i></a>
                                          
                                        </tr>
                                        @endforeach

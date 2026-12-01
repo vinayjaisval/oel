@@ -616,12 +616,10 @@ class StudentController extends Controller
 
     public function fetch_documents(Request $request)
     {
+        $student_id = $this->currentStudentId();
         $documents = Documents::where('program_level_id', $request->program_level_id)->get();
         $documents_id = Documents::where('program_level_id', $request->program_level_id)->pluck('id');
         if ($request->student_id) {
-            $user_id = Auth::user()->id;
-            $student = DB::table('student')->select('id')->where('user_id', $user_id)->first();
-            $student_id = $student->id;
             $school_attended = SchoolAttended::whereIn('documents', $documents_id)->where('student_id', $student_id)->pluck('documents');
             if ($school_attended) {
                 $school_attended = $school_attended;
@@ -631,11 +629,9 @@ class StudentController extends Controller
         } else {
             $school_attended = NULL;
         }
-        $user_id = auth()->user()->id;
-        $student_id_data = Student::where('user_id', $user_id)->pluck('id')->first();
-        $disabled_education_history = SchoolAttended::where('student_id', $student_id_data)->pluck('documents')->toArray();
-        $program_sub_level=DB::table('education_history')->where('student_id', $student_id_data)->pluck('program_sub_level')->first();
-        $selected_program_sublevel=explode(",", $program_sub_level);
+        $disabled_education_history = SchoolAttended::where('student_id', $student_id)->pluck('documents')->toArray();
+        $program_sub_level=DB::table('education_history')->where('student_id', $student_id)->pluck('program_sub_level')->first();
+        $selected_program_sublevel=explode(",", (string) $program_sub_level);
         $program_sublevel=ProgramSubLevel::where('program_id', $request->program_level_id)->get();
         return response()->json(['documents' => $documents,'selected_program_sublevel'=>$selected_program_sublevel,'program_sublevel'=>$program_sublevel, 'school_attended' => $school_attended, 'disabled_education_history' => $disabled_education_history]);
     }
@@ -1590,6 +1586,14 @@ class StudentController extends Controller
     }
 
 
+    public function student_oel_360()
+    {
+        $journey = DB::table('tbl_three_sixtee')->where('sba_id', $this->currentStudentId())
+            ->first(['joining_date', 'visa_application']);
+
+        return view('admin.student.oel-360', compact('journey'));
+    }
+
     public function applied_program()
     {
 
@@ -1658,9 +1662,7 @@ class StudentController extends Controller
 
     public function get_school_attendend(Request $request)
     {
-        $user_id = Auth::user()->id;
-        $about_student = DB::table('student')->where('user_id', $user_id)->first();
-        $school_attendend = StudentAttendence::with('country:name,id', 'province:id,country_id,name', 'student:first_name,last_name,id', 'documents:id,name')->where('student_id', $about_student->id)->get();
+        $school_attendend = StudentAttendence::with('country:name,id', 'province:id,country_id,name', 'student:first_name,last_name,id', 'documents:id,name')->where('student_id', $this->currentStudentId())->get();
         return response()->json(['success' => true, 'school_attendend' => $school_attendend]);
     }
 
@@ -1679,6 +1681,9 @@ class StudentController extends Controller
 
     public function check_student_attended(Request $request)
     {
+        if ($request->routeIs('student.check-education-attended')) {
+            $this->currentStudentId();
+        }
         $document = Documents::where('program_level_id', $request->program_level_id)->count();
         if ($document == $request->checkedCount) {
             $status = True;

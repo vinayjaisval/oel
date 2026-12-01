@@ -1619,7 +1619,7 @@
                 var program_level_id = $(this).val();
                 var student_id = $('.last_attended').attr('student-id');
                 setupCSRF();
-                $.get(`{{ route('fetch-documents') }}?program_level_id=${program_level_id}&student_id=${student_id}`, function(data) {
+                $.get(`{{ route('student.fetch-documents') }}?program_level_id=${program_level_id}&student_id=${student_id}`, function(data) {
                     $('.school-attended').empty();
                     $('.program_sub_level').empty();
                     $('#lead-visa_document_type').empty();
@@ -1660,7 +1660,7 @@
     { value: "additional_documents", name: "Additional Documents" }
 ];
                 if(program_level_id){
-                    $.get(`{{ route('fetch-documents') }}?program_level_id=${program_level_id}&student_id=${student_id}`, function(data) {
+                    $.get(`{{ route('student.fetch-documents') }}?program_level_id=${program_level_id}&student_id=${student_id}`, function(data) {
                         $('.school-attended, .program_sub_level, #lead-visa_document_type').empty();
                         $.each(staticOptions, function(index, option) {
     $('#lead-visa_document_type').append(`<option value="${option.value}">${option.name}</option>`);
@@ -1688,7 +1688,7 @@
             function checkEducationAttended(){
                 school_data();
                 let checkedCount = $('.school-attended input[type="checkbox"]:checked').length;
-                $.get(`{{ route('check-education-attended') }}?program_level_id=${$('.education_level_id').val()}&checkedCount=${checkedCount}`, (r) => {
+                $.get(`{{ route('student.check-education-attended') }}?program_level_id=${$('.education_level_id').val()}&checkedCount=${checkedCount}`, (r) => {
                     $('.school').toggleClass('disabled', r.document == 0 || !r.status);
                 });
             }
@@ -1696,7 +1696,7 @@
             function lead_education_level_id() {
                 var program_level_id = $('.education_level_id').val();
                 setupCSRF();
-                $.get(`{{ route('fetch-documents') }}?program_level_id=${program_level_id}`, function(data) {
+                $.get(`{{ route('student.fetch-documents') }}?program_level_id=${program_level_id}`, function(data) {
                     var optionsHtml = `<option>--Select Document--</option>`;
                     $.each(data.documents, function(key, value) {
                         var disabled = data.disabled_education_history.includes(String(value.id)) ? 'disabled' : '';
@@ -1853,7 +1853,7 @@
             });
             function get_school_attendend(){
                 var student_id = $('.last_attended').attr('student-id');
-                $.get(`{{ route('get-school-attendaned') }}?student_id=${student_id}`, function(response) {
+                $.get(`{{ route('student.get-school-attendaned') }}?student_id=${student_id}`, function(response) {
                     $('.last-attended-school').empty();
                     response.school_attendend.forEach((data,i)=> {
                         $('.last-attended-school').append(`
@@ -1945,7 +1945,7 @@
                 })
             });
             function lead_education_level_id_edit(){
-                $.get(`{{ route('fetch-documents') }}?program_level_id=${$('.education_level_id').val()}`, function({documents}) {
+                $.get(`{{ route('student.fetch-documents') }}?program_level_id=${$('.education_level_id').val()}`, function({documents}) {
                     $('.lead_documents_id').html(`<option disabled>--Select Document--</option>${documents.map(({id, name}) => `<option value="${id}">${name}</option>`).join('')}`);
                 });
             }

@@ -16,6 +16,7 @@ class StudentPortalHardeningTest extends TestCase
             $app['config']->set('app.url', 'http://localhost');
             $app['config']->set('session.driver', 'array');
             $app['config']->set('cache.default', 'array');
+            $app['config']->set('logging.default', 'errorlog');
             $app['config']->set('database.default', 'sqlite');
             $app['config']->set('database.connections.sqlite', [
                 'driver' => 'sqlite',
@@ -171,5 +172,65 @@ class StudentPortalHardeningTest extends TestCase
 
         $controller = app(\App\Http\Controllers\StudentController::class);
         $this->assertSame([1, 2], $controller->applied_program()->getData()['program_applied']->pluck('id')->all());
+    }
+
+    public function test_student_routes_keep_lookups_and_block_admin_access(): void
+    {
+        $this->setRoles($this->app['auth']->user(), 'student');
+        DB::statement('CREATE TABLE documents (id INTEGER PRIMARY KEY, name TEXT, program_level_id INTEGER)');
+        DB::statement('CREATE TABLE program_sub_levels (id INTEGER PRIMARY KEY, program_id INTEGER)');
+        DB::statement('CREATE TABLE education_history (student_id INTEGER, program_sub_level TEXT)');
+        DB::statement('ALTER TABLE school_attended ADD COLUMN documents TEXT');
+
+        DB::statement('CREATE TABLE tbl_three_sixtee (sba_id INTEGER, joining_date TEXT, visa_application TEXT, portal_password TEXT)');
+        DB::table('tbl_three_sixtee')->insert([
+            ['sba_id' => 51, 'joining_date' => '2027-03-01', 'visa_application' => 'In Progress', 'portal_password' => 'fixture'],
+            ['sba_id' => 52, 'joining_date' => '2027-04-01', 'visa_application' => 'Rejected', 'portal_password' => 'fixture'],
+        ]);
+        $journey = app(\App\Http\Controllers\StudentController::class)->student_oel_360()->getData()['journey'];
+        $this->assertSame(['joining_date' => '2027-03-01', 'visa_application' => 'In Progress'], (array) $journey);
+
+        $this->get('/admin/apply-oel-360')->assertRedirect(route('student-oel-360'));
+        foreach (['apply-360/7', 'student-list', 'get-school-attendaned', 'fetch-documents', 'check-education-attended'] as $path) {
+            $this->getJson('/admin/'.$path)->assertForbidden();
+        }
+
+        $this->getJson('/student/get-school-attendaned?student_id=52')->assertOk()
+            ->assertJsonPath('school_attendend', []);
+        $this->getJson('/student/fetch-documents?student_id=52&program_level_id=1')->assertOk()
+            ->assertJsonPath('disabled_education_history', []);
+        $this->getJson('/student/check-education-attended?program_level_id=1&checkedCount=0')->assertOk()
+            ->assertJsonPath('status', true);
+    }
+
+    public function test_existing_staff_roles_and_revert_continue_to_work(): void
+    {
+        DB::statement('CREATE TABLE roles (id INTEGER PRIMARY KEY, name TEXT)');
+        DB::statement('CREATE TABLE documents (id INTEGER PRIMARY KEY, name TEXT, program_level_id INTEGER)');
+
+        foreach (['Administrator', 'agent', 'sub_agent'] as $role) {
+            $staff = new User();
+            $staff->id = 9;
+            $staff->admin_type = $role;
+            $this->setRoles($staff, $role);
+            if ($role === 'Administrator') {
+                $admin = $staff;
+            }
+            $this->actingAs($staff)->getJson('/admin/check-education-attended?program_level_id=1&checkedCount=0')
+                ->assertOk()->assertJsonPath('status', true);
+        }
+
+        $student = new User();
+        $student->id = 7;
+        $student->admin_type = 'student';
+        $this->setRoles($student, 'student');
+        $this->actingAs($student)->withSession(['admin_user' => $admin])
+            ->get('/admin-management/revert-to-admin')->assertRedirect(route('dashboard'));
+        $this->assertAuthenticatedAs($admin);
+    }
+
+    private function setRoles(User $user, string $name): void
+    {
+        $user->setRelation('roles', collect([new \Spatie\Permission\Models\Role(['name' => $name, 'guard_name' => 'web'])]));
     }
 }

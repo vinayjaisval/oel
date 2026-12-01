@@ -25,16 +25,9 @@
     use App\Http\Controllers\FacebookLeadController;
         // URL::forceScheme('https');
 
+use App\Http\Middleware\RequireStaff;
 use Illuminate\Support\Facades\Artisan;
 use App\Http\Controllers\StaticPageController;
-
-// TEMP: visual-verification only, removed immediately after screenshotting.
-if (app()->environment('local')) {
-    Route::get('/__verify_login', function () {
-        \Illuminate\Support\Facades\Auth::loginUsingId(1);
-        return redirect('/admin/universities');
-    });
-}
 
 Route::get('/clear-all', [StaticPageController::class, 'clearAll']);
 
@@ -164,10 +157,10 @@ Route::get('check-eligibility', [FrontendController::class, 'check_eligibility']
     Route::get('payment/failure-page', [LeadsManageCotroller::class, 'paymentfailure'])->name('razorpay.payment.failure.page');
 
     // Other
-    Route::post('send-payment-link', [StudentController::class, 'payment_link'])->name('send-payment-link');
-    Route::get('payment_link_details', [StudentController::class, 'payment_link_details'])->name('fetch-student-payment');
-    Route::get('delete-payment-link', [StudentController::class, 'delete_payment_link'])->name('delete-payment-link');
-    Route::get('/get-program', [StudentController::class, 'get_program'])->name('get-program');
+    Route::post('send-payment-link', [StudentController::class, 'payment_link'])->middleware(['auth', RequireStaff::class])->name('send-payment-link');
+    Route::get('payment_link_details', [StudentController::class, 'payment_link_details'])->middleware(['auth', RequireStaff::class])->name('fetch-student-payment');
+    Route::get('delete-payment-link', [StudentController::class, 'delete_payment_link'])->middleware(['auth', RequireStaff::class])->name('delete-payment-link');
+    Route::get('/get-program', [StudentController::class, 'get_program'])->middleware(['auth', RequireStaff::class])->name('get-program');
 
     // student mobile number verfication
     Route::post('/send-otp', [FrontendController::class, 'send_otp'])->name('send-otp');
@@ -202,7 +195,7 @@ Route::get('check-eligibility', [FrontendController::class, 'check_eligibility']
             Route::post('/roles-permissions/update/{id}', [RolesController::class, 'update'])->name('roles-permissions.update');
             Route::get('/roles-permissions/delete/{id}', [RolesController::class, 'destroy'])->name('roles-permissions.delete');
         });
-        Route::prefix('admin')->group(function () {
+        Route::prefix('admin')->middleware(RequireStaff::class)->group(function () {
             Route::get('leads-dashboard', [LeadsManageCotroller::class, 'leadsDashboard']);
             Route::get('add-leads', [LeadsManageCotroller::class, 'create_new_lead'])->name('admin.create_new_lead');
             Route::post('add-leadData-tab', [LeadsManageCotroller::class, 'add_lead_data'])->name('add-leadData-tab');
@@ -828,6 +821,11 @@ Route::get('check-eligibility', [FrontendController::class, 'check_eligibility']
             Route::get('/student-invoice/{id?}', 'student_invoice')->name('view-student-invoice');
         });
         Route::prefix('student')->group(function () {
+            Route::get('oel-360', [StudentController::class, 'student_oel_360'])->name('student-oel-360');
+            Route::get('get-school-attendaned', [StudentController::class, 'get_school_attendend'])->name('student.get-school-attendaned');
+            Route::get('fetch-documents', [StudentController::class, 'fetch_documents'])->name('student.fetch-documents');
+            Route::get('check-education-attended', [StudentController::class, 'check_student_attended'])->name('student.check-education-attended');
+            Route::get('delete-program/{id}', [StudentController::class, 'delete_program'])->name('student.delete-program');
             Route::get('applied-program', [StudentController::class, 'applied_program'])->name('applied-program');
             Route::get("my-profile", [StudentController::class, 'student_profile'])->name('student-profile');
             Route::get("edit-profile", [StudentController::class, 'edit_student'])->name('student-edit');

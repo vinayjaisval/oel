@@ -684,7 +684,7 @@
             ]
         },
         {
-            "url": "admin/apply-oel-360",
+            "url": "student/oel-360",
             "name": "oel 360",
             "icon": "menu-icon tf-icons las la-tachometer-alt",
             "slug": "admin-apply-oel-360",
