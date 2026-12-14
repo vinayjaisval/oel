@@ -36,7 +36,7 @@
 
                     @if (in_array(strtolower($fileExtension), ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'svg']))
                     <!-- Show image -->
-                    <img src="{{ asset($about_student->passport_document) }}" style="width:150px;height:150px">
+                    <img src="{{ asset($about_student->passport_document) }}">
                     @elseif (strtolower($fileExtension) == 'pdf')
                     <!-- Show PDF -->
                     <a href="{{ asset($about_student->passport_document) }}" target="_blank">View PDF</a>
@@ -166,7 +166,7 @@
             <div class="kv2"><span>Visa Documents</span><span>
                     @if (!empty($about_student->visa_documents))
                     @if (basename($about_student->visa_documents) != "")
-                    <img src="{{ asset($about_student->visa_documents) }}" style="width:150px;height:150px">
+                    <img src="{{ asset($about_student->visa_documents) }}">
                     @endif
                     @else
                     No Document Found
@@ -177,7 +177,7 @@
             <div class="kv2"><span>Visa Documents</span><span>
                     @if (!empty($about_student->study_permit_documents))
                     @if (basename($about_student->study_permit_documents) != "")
-                    <img src="{{ asset($about_student->study_permit_documents) }}" style="width:150px;height:150px">
+                    <img src="{{ asset($about_student->study_permit_documents) }}">
                     @endif
                     @else
                     No Document Found

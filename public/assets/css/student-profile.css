@@ -122,12 +122,13 @@
     [data-student-title], .ph h2, .fh h2 { line-height: inherit; }
     .ph { margin: 0; }
     .card:has(> .ph), .ov > .sec, .apps > .app-c { margin: 0; box-shadow: none; }
+    .ov > .sec { overflow-wrap: anywhere; }
     .steps .active { border-color: var(--navy); color: var(--navy); font-weight: 700; }
     .steps .active .n { background: var(--navy); color: var(--onNavy); }
     #step1 > form > .g > div { width: auto; }
     #step1 > .fnav { margin-top: 16px; }
     .kv2 > span:first-child { overflow-wrap: anywhere; }
-    .kv2 img { max-width: 100%; object-fit: contain; }
+    .kv2 img { display: block; width: min(150px, 100%); height: auto; }
     .student-content { padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
     .student-content .container { max-width: 100%; }
     .student-content .table-responsive { overflow-x: auto; }
