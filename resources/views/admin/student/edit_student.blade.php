@@ -1,16 +1,4 @@
 @extends('admin.student.portal')
-@section('style')
-    <style>
-        .octicon.octicon-light-bulb {
-            position: absolute;
-            left: 31px;
-            top: 43px;
-            font-size: 12px;
-            width: 99%;
-            text-align: center;
-        }
-    </style>
-@endsection
 @section('main-content')
     <div class="row">
         <!-- Lightbox -->
@@ -24,57 +12,31 @@
 
                 <div class="card-body">
                     <div class="wizard">
-                        <ul class="nav nav-tabs justify-content-center" id="myTab" role="tablist">
-                            <li class="nav-item flex-fill" role="presentation" data-bs-toggle="tooltip"
-                                data-bs-placement="top" title=" General Information ">
-                                <a class="nav-link active rounded-circle mx-auto d-flex align-items-center justify-content-center"
-                                    href="#step1" id="step1-tab"   data-bs-toggle="tab" role="tab" aria-controls="step1"
-                                    aria-selected="true"> 1 </a>
-                                <br>
-                                <span class="octicon octicon-light-bulb">Personal</span>
-                            </li>
-                            <li class="nav-item flex-fill education_data" role="presentation" data-bs-toggle="tooltip"
-                                data-bs-placement="top" title="Education">
-                                <a class="nav-link rounded-circle mx-auto d-flex align-items-center justify-content-center"
-                                    href="#step2" id="step2-tab"   data-bs-toggle="tab" role="tab" aria-controls="step2"
-                                    aria-selected="false"> 2 </a>
-                                <br>
-                                <span class="octicon octicon-light-bulb">Education</span>
-                            </li>
-                            <li hidden class="nav-item flex-fill experience" role="presentation" data-bs-toggle="tooltip"
-                                data-bs-placement="top" title="Work Experience">
-                                <a class="nav-link rounded-circle mx-auto d-flex align-items-center justify-content-center"
-                                    href="#step3" id="step3-tab"   data-bs-toggle="tab" role="tab" aria-controls="step3"
-                                    aria-selected="false"> 3 </a>
-                                <br>
-                                <span class="octicon octicon-light-bulb">Work Experience</span>
-                            </li>
-                            <li class="nav-item flex-fill" role="presentation" data-bs-toggle="tooltip"
-                                data-bs-placement="top" title="Test Score">
-                                <a class="nav-link rounded-circle mx-auto d-flex align-items-center justify-content-center"
-                                    href="#step4" id="step4-tab"    data-bs-toggle="tab" role="tab" aria-controls="step4"
-                                    aria-selected="false"> 3 </a>
-                                <br>
-                                <span class="octicon octicon-light-bulb">Test scores</span>
-                            </li>
-                            <li hidden class="nav-item flex-fill" role="presentation" data-bs-toggle="tooltip"
-                                data-bs-placement="top" title="BackGround Information">
-                                <a class="nav-link rounded-circle mx-auto d-flex align-items-center justify-content-center"
-                                    href="#step5" id="step5-tab"   data-bs-toggle="tab" role="tab" aria-controls="step5"
-                                    aria-selected="false"> 5 </a>
-                                <br>
-                                <span class="octicon octicon-light-bulb">BackGround Information</span>
-                            </li>
-                            <li class="nav-item flex-fill" role="presentation" data-bs-toggle="tooltip"
-                                data-bs-placement="top" title="Document">
-                                <a class="nav-link rounded-circle mx-auto d-flex align-items-center justify-content-center"
-                                    href="#step6" id="step6-tab"   data-bs-toggle="tab" role="tab" aria-controls="step6"
-                                    aria-selected="false"> 4
-                                </a>
-                                <br>
-                                <span class="octicon octicon-light-bulb">Documents</span>
-                            </li>
-                        </ul>
+                        <div class="card">
+                            @php
+                                $studentName = trim(($about_student->first_name ?? '') . ' ' . ($about_student->last_name ?? ''));
+                                $initials = mb_strtoupper(mb_substr($about_student->first_name ?? '', 0, 1) . mb_substr($about_student->last_name ?? '', 0, 1));
+                                $profileSteps = [1 => 'Personal', 2 => 'Education', 4 => 'Test scores', 6 => 'Documents', 3 => 'Work experience', 5 => 'Background'];
+                            @endphp
+                            <div class="ph">
+                                <span class="av">{{ $initials }}</span>
+                                <div>
+                                    <h2>{{ $studentName ?: auth()->user()->name }}</h2>
+                                    <div class="sub">{{ $about_student->email }}</div>
+                                </div>
+                            </div>
+                            <ol class="steps" id="myTab" role="tablist" aria-label="Profile sections">
+                                @foreach ($profileSteps as $step => $label)
+                                    <li role="presentation" @if (in_array($step, [3, 5], true)) hidden @endif>
+                                        <button type="button" @class(['active' => $step === 1, 'education_data' => $step === 2]) id="step{{ $step }}-tab"
+                                            data-bs-toggle="tab" data-bs-target="#step{{ $step }}" role="tab"
+                                            aria-controls="step{{ $step }}" aria-selected="{{ $step === 1 ? 'true' : 'false' }}">
+                                            <span class="n">{{ $loop->iteration }}</span>{{ $label }}
+                                        </button>
+                                    </li>
+                                @endforeach
+                            </ol>
+                        </div>
                         <div class="tab-content" id="myTabContent">
                             @if (session('success'))
                                 <div class="alert alert-success">
@@ -83,8 +45,8 @@
                             @endif
                             <div class="tab-pane fade show active" role="tabpanel" id="step1"
                                 aria-labelledby="step1-tab">
-                                <div class="mb-4">
-                                    <h5>Personal</h5>
+                                <div class="fh">
+                                    <h2>1. Personal</h2>
                                 </div>
                                 <div class="fnav mb-3">
                                     <button type="button" class="btn sm" data-supplemental-step="3">Work experience</button>
@@ -92,53 +54,54 @@
                                 </div>
                                 <form>
                                     <div class="note n-bad mb-3" data-step-errors role="alert" hidden></div>
-                                    <div class="row">
-                                        <div class="col-4">
-                                            <div class="form-floating">
+                                    <div class="g">
+                                        <div>
+                                            <div class="fld">
+                                                <label for="personal-first_name" class="req">First Name</label>
                                                 <input
                                                     value="{{ $about_student->first_name ?? old('first_name') }}"
-                                                    name="first_name" type="text" class="form-control"
+                                                    id="personal-first_name" name="first_name" type="text" class="inp"
                                                     placeholder="Name" autocomplete="first_name">
-                                                <label for="lead-first_name" class="form-label text-danger">First Name *</label>
-                                                <span class="text-danger first_name"></span>
+                                                <span class="err text-danger first_name"></span>
                                             </div>
                                         </div>
-                                        <div class="col-4">
-                                            <div class="form-floating">
+                                        <div>
+                                            <div class="fld">
+                                                <label for="personal-middle_name">Middle Name</label>
                                                 <input type="hidden" name="tab1" value="tab1">
-                                                <input  name="middle_name" type="text"
-                                                    class="form-control"
+                                                <input  id="personal-middle_name" name="middle_name" type="text"
+                                                    class="inp"
                                                     value="{{ $about_student->middle_name ?? old('middle_name') }}"
                                                     placeholder="Middle Name" autocomplete="middle_name">
-                                                <label for="lead-middle_name" class="form-label">Middle Name</label>
-                                                <span class="text-danger middle_name"></span>
+                                                <span class="err text-danger middle_name"></span>
                                             </div>
                                         </div>
-                                        <div class="col-4">
-                                            <div class="form-floating">
-                                                <input  name="last_name" type="text"
-                                                    class="form-control"
+                                        <div>
+                                            <div class="fld">
+                                                <label for="personal-last_name" class="req">Last Name</label>
+                                                <input  id="personal-last_name" name="last_name" type="text"
+                                                    class="inp"
                                                     value="{{ $about_student->last_name ?? old('last_name') }}"
                                                     placeholder="Last Name" autocomplete="last_name">
-                                                <label for="lead-last_name" class="form-label">Last Name*</label>
-                                                <span class="text-danger last_name"></span>
+                                                <span class="err text-danger last_name"></span>
                                             </div>
                                         </div>
                                     </div>
-                                    <div class="row mt-3">
-                                        <div class="col-4">
-                                            <div class="form-floating">
-                                                <input  name="email" type="text"
-                                                    class="form-control"
+                                    <div class="g mt-3">
+                                        <div>
+                                            <div class="fld">
+                                                <label for="personal-email" class="req">Email</label>
+                                                <input  id="personal-email" name="email" type="text"
+                                                    class="inp"
                                                     value="{{ $about_student->email ?? old('email') }}"
                                                     placeholder="Email" autocomplete="Email">
-                                                <label for="lead-last_name" class="form-label text-danger">Email*</label>
-                                                <span class="text-danger email-error"></span>
+                                                <span class="err text-danger email-error"></span>
                                             </div>
                                         </div>
-                                        <div class="col-4">
-                                            <div class="form-floating">
-                                                <select class="form-control" name="gender" >
+                                        <div>
+                                            <div class="fld">
+                                                <label for="personal-gender" class="req">Gender</label>
+                                                <select class="inp" id="personal-gender" name="gender" >
                                                     <option value="">-- Select Gender --</option>
                                                     <option value="Male"
                                                         {{ ($about_student->gender ?? old('gender')) == 'Male' ? 'selected' : '' }}>
@@ -150,13 +113,13 @@
                                                     {{ ($about_student->gender ?? old('gender')) == 'Other' ? 'selected' : '' }}>
                                                     Other</option>
                                                 </select>
-                                                <span class="text-danger gender"></span>
-                                                <label for="lead-source" class="form-label text-danger">Gender *</label>
+                                                <span class="err text-danger gender"></span>
                                             </div>
                                         </div>
-                                        <div class="col-4">
-                                            <div class="form-floating">
-                                                <select class="form-control" name="maritial_status" >
+                                        <div>
+                                            <div class="fld">
+                                                <label for="personal-maritial_status">Maritial Status</label>
+                                                <select class="inp" id="personal-maritial_status" name="maritial_status" >
                                                     <option value="">-- Maritial Status --</option>
                                                     <option value="Single"
                                                         {{ ($about_student->maritial_status ?? old('maritial_status')) == 'Single' ? 'selected' : '' }}>
@@ -171,15 +134,15 @@
                                                         {{ ($about_student->maritial_status ?? old('maritial_status')) == 'Divorced' ? 'selected' : '' }}>
                                                         Divorced</option>
                                                 </select>
-                                                <label for="lead-source" class="form-label">Maritial Status</label>
-                                                <span class="text-danger maritial_status"></span>
+                                                <span class="err text-danger maritial_status"></span>
                                             </div>
                                         </div>
                                     </div>
-                                    <div class="row mt-3">
+                                    <div class="g mt-3">
                                         <div class="col-4 mt-3">
-                                            <div class="form-floating">
-                                                <select class="form-control" name="passport_status" id="passport_status"
+                                            <div class="fld">
+                                                <label for="passport_status">Passport Status</label>
+                                                <select class="inp" name="passport_status" id="passport_status"
                                                     placeholder="Passport Status">
                                                     <option value="">-- Select --</option>
                                                     <option value="I have"
@@ -192,72 +155,72 @@
                                                         {{ ($about_student->passport_status ?? old('passport_status')) == 'I have applied' ? 'selected' : '' }}>
                                                         Applied</option>
                                                 </select>
-                                                <label for="lead-source" class="form-label">Passport Status</label>
-                                                <span class="text-danger passport_status"></span>
+                                                <span class="err text-danger passport_status"></span>
                                             </div>
                                         </div>
                                         <div class="col-4 mt-3" style="display: none" id="passport_number">
-                                            <div class="form-floating">
-                                                <input  name="passport_number"
-                                                    value="{{ $about_student->passport_number ?? old('passport_number') }}"
-                                                    type="text" class="form-control" placeholder="Middle Name"
-                                                    autocomplete="passport-number" pattern="[A-Za-z0-9]" title="Only letters and numbers are allowed">
-                                                <label for="lead-passport-number" class="form-label">Passport
+                                            <div class="fld">
+                                                <label for="personal-passport_number">Passport
                                                     Number</label>
-                                                <span class="text-danger passport_number"></span>
+                                                <input  id="personal-passport_number" name="passport_number"
+                                                    value="{{ $about_student->passport_number ?? old('passport_number') }}"
+                                                    type="text" class="inp" placeholder="Middle Name"
+                                                    autocomplete="passport-number" pattern="[A-Za-z0-9]" title="Only letters and numbers are allowed">
+                                                <span class="err text-danger passport_number"></span>
                                             </div>
                                         </div>
                                         <div class="col-4 mt-3" style="display: none" id="passport_document">
-                                            <div class="form-floating">
-                                                <input  name="passport_document"
+                                            <div class="fld">
+                                                <label for="personal-passport_document">Passport
+                                                    Document</label>
+                                                <input  id="personal-passport_document" name="passport_document"
                                                     value="{{ $about_student->passport_document ?? old('passport_document') }}"
-                                                    type="file" class="form-control"
+                                                    type="file" class="inp"
                                                     >
 
                                                     @if($about_student->passport_document)
                                                         <img src="{{asset( $about_student->passport_document)}}" alt="Passport Document" class="img-thumbnail mt-2" style="max-width: 100%; height: 40px;">
                                                     @endif
-                                                    <label for="lead-passport-number" class="form-label">Passport
-                                                    Document</label>
-                                                <span class="text-danger passport_document"></span>
+                                                <span class="err text-danger passport_document"></span>
                                             </div>
                                         </div>
                                         <div class="col-4 mt-3" style="display: none" id="passport_expiry">
-                                            <div class="form-floating">
-                                                <input  name="passport_expiry"
+                                            <div class="fld">
+                                                <label for="personal-passport_expiry">Passport Expiry Date</label>
+                                                <input  id="personal-passport_expiry" name="passport_expiry"
                                                     value="{{ $about_student->passport_expiry ?? old('passport_expiry') }}"
-                                                    type="date" class="form-control" placeholder="Passport Expiry Date"
+                                                    type="date" class="inp" placeholder="Passport Expiry Date"
                                                     autocomplete="off" min="{{ now()->toDateString() }}">
-                                                <label for="passport_expiry" class="form-label">Passport Expiry Date</label>
                                                 <span class="text-danger">{{ $errors->first('passport_expiry') }}</span>
                                             </div>
                                         </div>
                                         <div class="col-4 mt-3">
-                                            <div class="form-floating">
-                                                <input name="dob" type="date" class="form-control"
+                                            <div class="fld">
+                                                <label for="personal-dob" class="req">Date of Birth</label>
+                                                <input id="personal-dob" name="dob" type="date" class="inp"
                                                     value="{{ $about_student->dob ?? old('dob') }}" max="{{ now()->subYears(12)->toDateString() }}" >
-                                                <label for="lead-passport-number" class="form-label text-danger">Date of Birth *</label>
-                                                <span class="text-danger dob"></span>
+                                                <span class="err text-danger dob"></span>
                                             </div>
                                         </div>
                                         <div class="col-4 mt-3">
-                                            <div class="form-floating">
-                                                <input name="first_language" type="text"
-                                                    value="{{ $about_student->first_language ?? old('first_language') }}"
-                                                    class="form-control" >
-                                                <label for="lead-passport-number" class="form-label">First
+                                            <div class="fld">
+                                                <label for="personal-first_language">First
                                                     Language</label>
-                                                <span class="text-danger first_language "></span>
+                                                <input id="personal-first_language" name="first_language" type="text"
+                                                    value="{{ $about_student->first_language ?? old('first_language') }}"
+                                                    class="inp" >
+                                                <span class="err text-danger first_language "></span>
                                             </div>
                                         </div>
                                     </div>
                                     <div class="mb-4 mt-3">
                                         <h5>Address Details</h5>
                                     </div>
-                                    <div class="row">
-                                        <div class="col-4">
-                                            <div class="form-floating">
-                                                <select class="form-control country" name="country_id" >
+                                    <div class="g">
+                                        <div>
+                                            <div class="fld">
+                                                <label for="personal-country_id">Country</label>
+                                                <select class="inp country" id="personal-country_id" name="country_id" >
                                                     <option value="">-- Select Country --</option>
                                                     @foreach ($countries as $item)
                                                         <option value="{{ $item->id }}"
@@ -265,61 +228,60 @@
                                                             {{ $item->name }}</option>
                                                     @endforeach
                                                 </select>
-                                                <label for="lead-source" class="form-label">Country</label>
-                                                <span class="text-danger country_id "></span>
+                                                <span class="err text-danger country_id "></span>
                                             </div>
                                         </div>
-                                        <div class="col-4">
-                                            <div class="form-floating">
+                                        <div>
+                                            <div class="fld">
+                                                <label for="personal-province_id">State/Provision</label>
                                                 @php
                                                     $state = DB::table('province')
                                                         ->where('id', $about_student->province_id)
                                                         ->first();
                                                 @endphp
-                                                <select name="province_id"
-                                                    class="form-control province_id" required>
+                                                <select id="personal-province_id" name="province_id"
+                                                    class="inp province_id" required>
                                                     @if (!empty($about_student->province_id))
                                                         <option value="{{ $about_student->province_id }}"
                                                             {{ ($about_student->province_id ?? old('province_id')) == $state->id ? 'selected' : '' }}>
                                                             {{ $state->name }}</option>
                                                     @endif
                                                 </select>
-                                                <label for="lead-source" class="form-label">State/Provision </label>
                                             </div>
-                                            <span class="text-danger province_id_error"></span>
+                                            <span class="err text-danger province_id_error"></span>
                                         </div>
-                                        <div class="col-4">
-                                            <div class="form-floating">
-                                                <input name="city" type="text"
+                                        <div>
+                                            <div class="fld">
+                                                <label for="personal-city">City</label>
+                                                <input id="personal-city" name="city" type="text"
                                                     value="{{ $about_student->city ?? old('city') }}"
-                                                    class="form-control" >
-                                                <label for="lead-city" class="form-label">City</label>
-                                                <span class="text-danger city"></span>
+                                                    class="inp" >
+                                                <span class="err text-danger city"></span>
                                             </div>
                                         </div>
                                     </div>
-                                    <div class="row mt-3">
-                                        <div class="col-4">
-                                            <div class="form-floating">
-                                                <input name="address" type="text"
+                                    <div class="g mt-3">
+                                        <div>
+                                            <div class="fld">
+                                                <label for="personal-address">Address</label>
+                                                <input id="personal-address" name="address" type="text"
                                                     value="{{ $about_student->address ?? old('address') }}"
-                                                    class="form-control" >
-                                                <label for="lead-address" class="form-label">Address</label>
-                                                <span class="text-danger address"></span>
+                                                    class="inp" >
+                                                <span class="err text-danger address"></span>
                                             </div>
                                         </div>
-                                        <div class="col-4">
-                                            <div class="form-floating">
-                                                <input name="zip" type="text" class="form-control"
+                                        <div>
+                                            <div class="fld">
+                                                <label for="personal-zip">Pincode</label>
+                                                <input id="personal-zip" name="zip" type="text" class="inp"
                                                     value="{{ $about_student->zip ?? old('zip') }}" >
-                                                <label for="lead-address" class="form-label">Pincode</label>
-                                                <span class="text-danger zip"></span>
+                                                <span class="err text-danger zip"></span>
                                             </div>
                                         </div>
                                     </div>
                                 </form>
-                                <div class="d-flex float-end">
-                                    <a class="btn btn btn-primary next px-5 mt-4">Continue<span
+                                <div class="fnav">
+                                    <a class="btn go next">Save &amp; continue →<span
                                             class="spinner-grow spinner-grow-sm d-none " role="status"
                                             aria-hidden="true"></span>
                                     </a>
@@ -1653,7 +1615,7 @@
                 }
             });
             const requestedStep = Number(new URLSearchParams(location.search).get('step'));
-            const requestedTab = [null, 1, 2, 4, 6][requestedStep];
+            const requestedTab = [null, 1, 2, 4, 6, 5, 3][requestedStep];
             if (requestedTab && requestedTab !== 1) showStep(requestedTab);
             $('[data-go-education]').on('click', () => showStep(2));
             $('.previous').on('click', handlePrevious);
