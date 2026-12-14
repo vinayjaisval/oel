@@ -4,10 +4,6 @@
     const backdrop = shell.querySelector('.student-backdrop');
     const title = shell.querySelector('[data-student-title]');
     const error = shell.querySelector('[data-student-error]');
-    const links = [...shell.querySelectorAll('[data-student-tab]')];
-    const titles = new Map([...shell.querySelectorAll('.ptabs a')].map(link => [
-        link.dataset.studentTab, link.textContent.trim(),
-    ]));
     const externalScripts = new Map();
     const activatedPages = new WeakSet();
     let page = shell.querySelector('[data-student-page]');
@@ -26,10 +22,11 @@
         }
     }
 
-    function markPage(name) {
-        title.textContent = titles.get(name);
+    function markPage() {
+        const name = page.dataset.studentPage;
+        title.textContent = page.dataset.studentPageTitle;
         document.title = title.textContent + ' | OEL Student';
-        links.forEach(link => {
+        shell.querySelectorAll('[data-student-tab]').forEach(link => {
             const current = link.hasAttribute('data-profile-nav')
                 ? name === 'student-profile' || name === 'student-edit'
                 : link.dataset.studentTab === name;
@@ -106,7 +103,7 @@
 
             const html = new DOMParser().parseFromString(await response.text(), 'text/html');
             const nextPage = html.querySelector('[data-student-page]');
-            if (!nextPage || !titles.has(nextPage.dataset.studentPage)) {
+            if (!nextPage?.dataset.studentPageTitle) {
                 throw new Error('Invalid student page');
             }
             await prepareAssets(nextPage);
@@ -116,7 +113,7 @@
             page = nextPage;
             if (push) history.pushState(null, '', url);
             activeUrl = location.href;
-            markPage(nextPage.dataset.studentPage);
+            markPage();
             setMenu(false);
             activatePage(nextPage);
             title.focus();

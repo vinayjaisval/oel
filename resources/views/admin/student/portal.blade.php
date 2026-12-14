@@ -1,6 +1,6 @@
 @php
     $tabs = [
-        'student-profile' => 'Overview',
+        'student-profile' => 'My profile',
         'student-edit' => 'My profile',
         'applied-program' => 'Applied programs',
         'student-oel-360' => 'OEL 360',
@@ -24,6 +24,7 @@
     <link rel="stylesheet" href="{{ asset('assets/css/line-awesome.min.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/css/style.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/css/custom.css') }}">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
     <link rel="stylesheet" href="{{ asset('assets/css/student-profile.css') }}?v={{ filemtime(public_path('assets/css/student-profile.css')) }}">
     <script defer src="{{ asset('assets/js/jquery-3.7.1.min.js') }}"></script>
     <script defer src="{{ asset('assets/js/bootstrap.bundle.min.js') }}"></script>
@@ -52,11 +53,6 @@
         </header>
         <main id="student-view">
             <h1 data-student-title tabindex="-1">{{ $title }}</h1>
-            <nav class="ptabs" aria-label="Student portal">
-                @foreach ($tabs as $route => $label)
-                    <a href="{{ route($route) }}" data-student-tab="{{ $route }}" @if($active === $route) aria-current="page" @endif>{{ $label }}</a>
-                @endforeach
-            </nav>
             <p class="note n-bad" data-student-error role="alert" hidden>Couldn't open this page. <button type="button" class="btn sm" data-student-retry>Retry</button></p>
             @include('admin.student.portal-page')
         </main>

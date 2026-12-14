@@ -117,44 +117,21 @@
 .oel-student {
     [hidden] { display: none !important; }
     .student-main, [data-student-page] { min-width: 0; }
+    [data-student-page] { display: flex; flex-direction: column; gap: 16px; }
     [data-student-page][aria-busy="true"] { opacity: .65; }
+    [data-student-title], .ph h2, .fh h2 { line-height: inherit; }
+    .ph { margin: 0; }
+    .card:has(> .ph), .ov > .sec, .apps > .app-c { margin: 0; box-shadow: none; }
+    .steps .active { border-color: var(--navy); color: var(--navy); font-weight: 700; }
+    .steps .active .n { background: var(--navy); color: var(--onNavy); }
+    #step1 > form > .g > div { width: auto; }
+    #step1 > .fnav { margin-top: 16px; }
+    .kv2 > span:first-child { overflow-wrap: anywhere; }
+    .kv2 img { max-width: 100%; object-fit: contain; }
     .student-content { padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
     .student-content .container { max-width: 100%; }
     .student-content .table-responsive { overflow-x: auto; }
     .student-content .offcanvas { max-width: 100vw; }
-    .student-content .wizard .nav-tabs {
-        gap: 12px;
-        margin: 0;
-    }
-    .student-content .wizard .nav-item {
-        text-align: center;
-    }
-    .student-content .wizard .nav-item::after, .student-content .wizard .nav-item > br {
-        display: none;
-    }
-    .student-content .wizard .nav-item .nav-link {
-        position: static;
-        transform: none;
-        width: 36px;
-        height: 36px;
-        border: 1px solid var(--line2);
-        background: var(--navyBg);
-        color: var(--navy);
-        font-size: 14px;
-        font-weight: 700;
-        box-shadow: none;
-        animation: none;
-    }
-    .student-content .wizard .nav-item .nav-link.active {
-        background: var(--navy);
-        color: var(--onNavy);
-    }
-    .student-content .octicon.octicon-light-bulb {
-        display: block;
-        position: static;
-        width: auto;
-        margin-block-start: 4px;
-    }
     .student-content .btn-primary, .student-content .btn-info, .student-content .btn-success {
         background: var(--navy);
         border-color: var(--navy);
@@ -198,8 +175,6 @@
         .student-content .offcanvas { width: min(100vw, 440px) !important; }
     }
     @media (max-width: 575px) {
-        .ptabs a { padding-inline: 8px; font-size: 13px; }
-        .student-content .wizard .nav-item { flex: 1 1 25% !important; }
         .student-content .wizard .tab-pane form .row > [class*="col-"],
         .student-content .offcanvas form .row > [class*="col-"] {
             width: 100%;
@@ -218,10 +193,5 @@
     }
     [data-education-editor] .fnav .r .btn {
         flex: 1 0 auto;
-    }
-    @media (max-width: 575px) {
-        [data-student-page="student-edit"] .wizard > .nav-tabs > .nav-item {
-            flex: 1 1 20% !important;
-        }
     }
 }
