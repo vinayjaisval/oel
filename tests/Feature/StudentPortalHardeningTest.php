@@ -146,6 +146,10 @@ class StudentPortalHardeningTest extends TestCase
         ];
         DB::table('student')->where('id', 51)->update($files);
 
+        $this->postJson('/student/store-profile', ['tab3' => 1, 'work_experience' => 1])
+            ->assertUnprocessable()->assertJsonValidationErrors(['organization_name', 'position', 'working_from']);
+        $this->postJson('/student/store-profile', ['tab5' => 1, 'ever_refused_visa' => 'Yes'])
+            ->assertUnprocessable()->assertJsonValidationErrors(['visa_details']);
         $this->postJson('/student/store-profile', ['tab3' => 1, 'position' => 'Analyst'])->assertOk();
         $this->postJson('/student/store-profile', ['tab5' => 1, 'visa_details' => 'Saved details'])->assertOk();
 
@@ -166,6 +170,7 @@ class StudentPortalHardeningTest extends TestCase
         DB::statement('CREATE TABLE documents (id INTEGER PRIMARY KEY, name TEXT, program_level_id INTEGER)');
         DB::statement('CREATE TABLE program_sub_levels (id INTEGER PRIMARY KEY)');
         DB::statement('CREATE TABLE grading_scheme (id INTEGER PRIMARY KEY)');
+        DB::statement('ALTER TABLE student_documents ADD COLUMN document_type TEXT');
         DB::table('student_documents')->insert([
             ['id' => 1, 'student_id' => 51],
             ['id' => 2, 'student_id' => 7],
@@ -174,11 +179,20 @@ class StudentPortalHardeningTest extends TestCase
         $view = app(\App\Http\Controllers\StudentController::class)->edit_student(request());
 
         $this->assertSame([1], $view->getData()['student_document']->pluck('id')->all());
+        $this->get('/student/edit-profile')
+            ->assertOk()
+            ->assertSee('Profile complete')
+            ->assertSee('id="step3-tab"', false)
+            ->assertSee('id="step5-tab"', false)
+            ->assertSee('id="lead-document"', false);
     }
 
     public function test_applied_programs_include_only_the_students_application_links(): void
     {
-        DB::statement('CREATE TABLE tbl_three_sixtee (sba_id INTEGER, application TEXT, visa_application TEXT)');
+        DB::statement('CREATE TABLE education_history (student_id INTEGER)');
+        DB::statement('ALTER TABLE student_documents ADD COLUMN document_type TEXT');
+        DB::statement('CREATE TABLE tbl_three_sixtee (sba_id INTEGER, user_id INTEGER, cource_details INTEGER, application TEXT, visa_application TEXT)');
+        DB::statement('CREATE TABLE tbl_three_sixtee_course_status (user_id INTEGER, course_id INTEGER, course_remarks TEXT)');
         DB::statement('CREATE TABLE payments (id INTEGER PRIMARY KEY, fallowp_unique_id TEXT)');
         DB::statement('CREATE TABLE payments_link (id INTEGER PRIMARY KEY, user_id INTEGER, program_id INTEGER, payment_type_remarks TEXT)');
         DB::statement('CREATE TABLE program (id INTEGER PRIMARY KEY, name TEXT, school_id INTEGER)');
@@ -190,7 +204,13 @@ class StudentPortalHardeningTest extends TestCase
         ]);
 
         $controller = app(\App\Http\Controllers\StudentController::class);
-        $this->assertSame([1, 2], $controller->applied_program()->getData()['program_applied']->pluck('id')->all());
+        DB::table('tbl_three_sixtee_course_status')->insert([
+            ['user_id' => 7, 'course_id' => 10, 'course_remarks' => 'Accepted'],
+            ['user_id' => 8, 'course_id' => 10, 'course_remarks' => 'Rejected'],
+        ]);
+        $data = $controller->applied_program()->getData();
+        $this->assertSame([1, 2], $data['program_applied']->pluck('id')->all());
+        $this->assertSame('Accepted', $data['courseStatuses']->get(10)->course_remarks);
     }
 
     public function test_student_routes_keep_lookups_and_block_admin_access(): void
@@ -301,6 +321,38 @@ class StudentPortalHardeningTest extends TestCase
             ->assertDontSee('data-student-shell', false);
     }
 
+    public function test_journey_shows_only_owned_services_and_staff_contact(): void
+    {
+        $this->app['auth']->user()->email = 'student@example.test';
+        DB::statement('CREATE TABLE tbl_three_sixtee (sba_id INTEGER, joining_date TEXT, visa_application TEXT, portal_password TEXT)');
+        DB::statement('CREATE TABLE users (id INTEGER PRIMARY KEY, name TEXT, phone_number TEXT, email TEXT, is_active INTEGER, admin_type TEXT)');
+        DB::statement('CREATE TABLE student_by_agent (student_user_id INTEGER, assigned_to INTEGER)');
+        DB::statement('CREATE TABLE master_service (id INTEGER PRIMARY KEY, name TEXT)');
+        DB::statement('CREATE TABLE payments_link (id INTEGER PRIMARY KEY, user_id INTEGER, master_service INTEGER, amount REAL, fallowp_unique_id TEXT, payment_link TEXT)');
+        DB::statement('CREATE TABLE payments (customer_email TEXT, fallowp_unique_id TEXT, payment_status TEXT, created_at TEXT)');
+        DB::table('tbl_three_sixtee')->insert([
+            'sba_id' => 51, 'joining_date' => '2027-03-01', 'visa_application' => 'Rejected', 'portal_password' => 'internal-password',
+        ]);
+        DB::table('users')->insert([
+            'id' => 9, 'name' => 'Assigned counsellor', 'phone_number' => '+911234567890',
+            'email' => 'counsellor@example.test', 'is_active' => 1, 'admin_type' => 'agent',
+        ]);
+        DB::table('student_by_agent')->insert(['student_user_id' => 7, 'assigned_to' => 9]);
+        DB::table('master_service')->insert([['id' => 1, 'name' => 'Visa processing'], ['id' => 2, 'name' => 'Other student fee']]);
+        DB::table('payments_link')->insert([
+            ['user_id' => 7, 'master_service' => 1, 'amount' => 30, 'fallowp_unique_id' => 'owned', 'payment_link' => 'javascript:alert(1)'],
+            ['user_id' => 8, 'master_service' => 2, 'amount' => 40, 'fallowp_unique_id' => 'other', 'payment_link' => null],
+        ]);
+        DB::table('payments')->insert([
+            'customer_email' => 'another@example.test', 'fallowp_unique_id' => 'owned',
+            'payment_status' => 'success', 'created_at' => '2027-01-01',
+        ]);
+
+        $this->get('/student/oel-360')
+            ->assertOk()->assertSee('Visa processing')->assertSee('Due')->assertSee('Assigned counsellor')
+            ->assertDontSee('Other student fee')->assertDontSee('internal-password')->assertDontSee('javascript:alert(1)', false);
+    }
+
     public function test_document_upload_rejects_duplicate_content_invalid_mime_and_duplicate_other_names(): void
     {
         foreach (['document_type', 'file_type', 'file_client_name', 'image_name', 'file_hash', 'doc_label'] as $column) {
@@ -322,6 +374,10 @@ class StudentPortalHardeningTest extends TestCase
             $upload('statement_of_purpose', "%PDF-1.7\nfirst", 'renamed.pdf')
                 ->assertUnprocessable()->assertJsonValidationErrors('document');
             $upload('cv', 'plain text')->assertUnprocessable()->assertJsonValidationErrors('document.0');
+            $upload('cv', "%PDF-1.7\n".str_repeat('x', 5 * 1024 * 1024))
+                ->assertUnprocessable()->assertJsonValidationErrors('document.0');
+            $upload('additional_documents', "%PDF-1.7\nunnamed")
+                ->assertUnprocessable()->assertJsonValidationErrors('doc_label');
             $upload('cv', "%PDF-1.7\nreplacement")->assertOk();
             $this->assertSame(1, DB::table('student_documents')->where('document_type', 'cv')->count());
             $upload('additional_documents', "%PDF-1.7\nother", 'example.pdf', 'Gap certificate')->assertOk();

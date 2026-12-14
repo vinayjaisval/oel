@@ -29,6 +29,11 @@ class StudentDocumentUploads
         'phd' => ['PhD', null, ['PhD / Doctorate']],
     ];
 
+    public const LEGACY_TYPES = [
+        'provisional_final_degree', 'consolidated_marksheets', 'application_form',
+        'online_submission_confirmation', 'portfolio', 'power_of_attorney',
+    ];
+
     private const EXTENSIONS = [
         'application/pdf' => ['pdf'],
         'image/jpeg' => ['jpg', 'jpeg'],
@@ -165,11 +170,7 @@ class StudentDocumentUploads
             return [$type, $lookup, 10, [$type, $lookup]];
         }
 
-        $legacy = [
-            'provisional_final_degree', 'consolidated_marksheets', 'application_form',
-            'online_submission_confirmation', 'portfolio', 'power_of_attorney',
-        ];
-        if (in_array($type, $legacy, true)) {
+        if (in_array($type, self::LEGACY_TYPES, true)) {
             return [$type, ucfirst(str_replace('_', ' ', $type)), 10, [$type]];
         }
 

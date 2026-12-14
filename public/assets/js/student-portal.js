@@ -6,6 +6,7 @@
     const error = shell.querySelector('[data-student-error]');
     const externalScripts = new Map();
     const activatedPages = new WeakSet();
+    const dirtyForms = new Set();
     let page = shell.querySelector('[data-student-page]');
     let activeUrl = location.href;
     let navigation;
@@ -110,6 +111,7 @@
             if (signal.aborted) return;
 
             page.replaceWith(nextPage);
+            dirtyForms.clear();
             page = nextPage;
             if (push) history.pushState(null, '', url);
             activeUrl = location.href;
@@ -136,6 +138,21 @@
     });
     matchMedia('(max-width: 860px)').addEventListener('change', () => setMenu(false));
     shell.querySelector('[data-student-retry]').addEventListener('click', () => retry?.());
+    function markDirty(event) {
+        const form = event.target.form;
+        if (form && page.dataset.studentPage === 'student-edit' && !event.target.matches('[data-certificate]')) {
+            dirtyForms.add(form);
+        }
+    }
+    shell.addEventListener('input', markDirty);
+    shell.addEventListener('change', markDirty);
+    shell.addEventListener('student-form-saved', event => dirtyForms.delete(event.target));
+    window.addEventListener('beforeunload', event => {
+        if (dirtyForms.size) {
+            event.preventDefault();
+            event.returnValue = '';
+        }
+    });
     shell.addEventListener('click', event => {
         const link = event.target.closest('a[data-student-tab]');
         if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey ||
@@ -148,6 +165,7 @@
             page.removeAttribute('aria-busy');
             setMenu(false, !backdrop.hidden);
         } else {
+            if (dirtyForms.size && !window.confirm('Leave this page and discard unsaved changes?')) return;
             openPage(link.href, true);
         }
     });
@@ -157,6 +175,10 @@
             error.hidden = true;
             page.removeAttribute('aria-busy');
         } else {
+            if (dirtyForms.size && !window.confirm('Leave this page and discard unsaved changes?')) {
+                history.pushState(null, '', activeUrl);
+                return;
+            }
             openPage(location.href, false);
         }
     });

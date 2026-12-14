@@ -20,7 +20,10 @@
     $hasBachelor = $selected === 13 && $matched['ug'];
 @endphp
 <div class="body" data-education-editor data-save-url="{{ route('student/student-store') }}" data-document-url="{{ route('get-student-document') }}">
-    <h2>Education</h2>
+    <div class="fh">
+        <h2>2. Education</h2>
+        @include('admin.student.profile-status', ['complete' => $completion['steps']['Education']])
+    </div>
     <form class="items" data-education-form>
         <input type="hidden" name="tab2" value="tab2">
         <input type="hidden" name="education_level_id" value="{{ $paths[$selected][0] ?? '' }}">
@@ -61,7 +64,7 @@
                 $certificate = $student_document->first(fn ($file) => in_array((string) $file->document_type, $aliases, true));
                 $prefix = "schools[{$key}]";
             @endphp
-            <section class="panel" data-education-card="{{ $key }}" data-card-title="{{ $title }}" @if(!in_array((string) $key, $activeCards, true)) hidden @endif>
+            <section class="panel" data-education-card="{{ $key }}" data-card-title="{{ $title }}" data-certificate-types="{{ json_encode($aliases) }}" @if(!in_array((string) $key, $activeCards, true)) hidden @endif>
                 <h3>{{ $title }}</h3>
                 <div class="g">
                     @foreach ([
@@ -114,7 +117,10 @@
                 </details>
                 <div class="fld">
                     <label class="req" for="certificate-{{ $key }}">{{ $title }} certificate</label>
-                    <a data-certificate-link href="{{ $certificate ? route('student-view-document', $certificate->id) : '#' }}" target="_blank" rel="noopener" @unless($certificate) hidden @endunless>View certificate</a>
+                    <div class="fnav">
+                        <a class="btn sm" data-certificate-link href="{{ $certificate ? route('student-view-document', $certificate->id) : '#' }}" target="_blank" rel="noopener" @unless($certificate) hidden @endunless>View certificate</a>
+                        <button class="btn sm danger delete-document" type="button" data-certificate-delete data-id="{{ $certificate?->id }}" @unless($certificate) hidden @endunless>Remove certificate</button>
+                    </div>
                     @if($canonical)
                         <input type="file" id="certificate-{{ $key }}" data-certificate="{{ $canonical }}" accept=".pdf,.jpg,.jpeg,.png">
                     @else

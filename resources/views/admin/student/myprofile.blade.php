@@ -11,11 +11,25 @@
             <h2>{{ $name ?: auth()->user()->name }}</h2>
             <div class="sub">Student ID {{ $about_student->id }} · {{ $about_student->email }}</div>
         </div>
+        @include('admin.student.profile-meter', ['percent' => $completion['percent']])
     </div>
+    @php
+        $incomplete = array_keys(array_filter($completion['steps'], fn ($complete) => !$complete));
+        $stepLinks = ['Personal' => 1, 'Education' => 2, 'Work experience' => 6, 'Test scores' => 3, 'Background' => 5, 'Documents' => 4];
+    @endphp
+    @if ($incomplete)
+        <div class="note n-warn">
+            {{ implode(', ', $incomplete) }} still need attention.
+            <a href="{{ route('student-edit', ['step' => $stepLinks[$incomplete[0]]]) }}" data-student-tab="student-edit">Continue →</a>
+        </div>
+    @else
+        <div class="note n-ok">Your profile is complete.</div>
+    @endif
     <div class="ov">
         <section class="card sec">
             <div class="hd">
                 <b>Personal</b>
+                @include('admin.student.profile-status', ['complete' => $completion['steps']['Personal']])
                 <a class="btn sm" href="{{ route('student-edit', ['step' => 1]) }}" data-student-tab="student-edit">Edit</a>
             </div>
             <div class="kv2"><span>ID</span><span>@if (filled($about_student->id ?? null)){{ $about_student->id }}@else<span class="miss">Missing</span>@endif</span></div>
@@ -57,6 +71,7 @@
         <section class="card sec">
             <div class="hd">
                 <b>Address</b>
+                @include('admin.student.profile-status', ['complete' => $completion['steps']['Personal']])
                 <a class="btn sm" href="{{ route('student-edit', ['step' => 1]) }}" data-student-tab="student-edit">Edit</a>
             </div>
             <div class="kv2"><span>Country</span><span>@if (filled($about_student->country->name ?? null)){{ $about_student->country->name }}@else<span class="miss">Missing</span>@endif</span></div>
@@ -68,6 +83,7 @@
         <section class="card sec">
             <div class="hd">
                 <b>Education</b>
+                @include('admin.student.profile-status', ['complete' => $completion['steps']['Education']])
                 <a class="btn sm" href="{{ route('student-edit', ['step' => 2]) }}" data-student-tab="student-edit">Edit</a>
             </div>
             <div class="kv2"><span>Country</span><span>@if (filled($education_history->country->name ?? null)){{ $education_history->country->name }}@else<span class="miss">Missing</span>@endif</span></div>
@@ -96,6 +112,7 @@
         <section class="card sec">
             <div class="hd">
                 <b>Work experience</b>
+                @include('admin.student.profile-status', ['complete' => $completion['steps']['Work experience']])
                 <a class="btn sm" href="{{ route('student-edit', ['step' => 6]) }}" data-student-tab="student-edit">Edit</a>
             </div>
             @if ($about_student->work_experience)
@@ -110,6 +127,7 @@
         <section class="card sec">
             <div class="hd">
                 <b>Test scores</b>
+                @include('admin.student.profile-status', ['complete' => $completion['steps']['Test scores']])
                 <a class="btn sm" href="{{ route('student-edit', ['step' => 3]) }}" data-student-tab="student-edit">Edit</a>
             </div>
             @forelse ($test_score as $item)
@@ -160,6 +178,7 @@
         <section class="card sec">
             <div class="hd">
                 <b>Background</b>
+                @include('admin.student.profile-status', ['complete' => $completion['steps']['Background']])
                 <a class="btn sm" href="{{ route('student-edit', ['step' => 5]) }}" data-student-tab="student-edit">Edit</a>
             </div>
             <div class="kv2"><span>Refused a visa from Canada, the USA, the United Kingdom, New Zealand or Australia</span><span>@if (filled($about_student->ever_refused_visa ?? null)){{ $about_student->ever_refused_visa }}@else<span class="miss">Missing</span>@endif</span></div>
@@ -188,12 +207,16 @@
         <section class="card sec">
             <div class="hd">
                 <b>Documents</b>
+                @include('admin.student.profile-status', ['complete' => $completion['steps']['Documents']])
                 <a class="btn sm" href="{{ route('student-edit', ['step' => 4]) }}" data-student-tab="student-edit">Edit</a>
             </div>
             <div class="kv2"><span>Uploaded</span><span>{{ $student_document->count() }} files</span></div>
+            @foreach ($completion['requiredDocuments'] as $label => $uploaded)
+                <div class="kv2"><span>{{ $label }}</span><span>@if ($uploaded) Uploaded @else <span class="miss">Missing</span> @endif</span></div>
+            @endforeach
             @foreach ($student_document as $item)
                 <a href="{{ route('student-view-document', $item->id) }}" target="_blank" rel="noopener">
-                    {{ $item->doc_label ?? ($item->image_name ?: 'View document') }}
+                    {{ $item->doc_label ?? ($item->image_name ?? 'View document') }}
                 </a>
             @endforeach
         </section>

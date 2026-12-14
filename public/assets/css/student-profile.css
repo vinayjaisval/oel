@@ -121,15 +121,43 @@
     [data-student-page][aria-busy="true"] { opacity: .65; }
     [data-student-title], .ph h2, .fh h2 { line-height: inherit; }
     .ph { margin: 0; }
-    .card:has(> .ph), .ov > .sec, .apps > .app-c { margin: 0; box-shadow: none; }
+    .meter-label { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
+    .meter { min-width: min(220px, 100%); }
+    .journey-title { flex: 1 1 300px; overflow-wrap: anywhere; }
+    .journey-list { list-style: none; margin: 0; padding: 0; }
+    .journey .tl + .tl { padding-top: 0; }
+    .journey .sec p { margin: 0; font-size: 14px; }
+    .counsellor-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .card:has(> .ph), .card.ph, .ov > .sec, .apps > .app-c,
+    [data-student-page="student-oel-360"] .card { margin: 0; box-shadow: none; }
+    .card.ph, .card.hero { flex-direction: row; }
+    .hero h2 { line-height: inherit; font-weight: 700; }
     .ov > .sec { overflow-wrap: anywhere; }
+    .ov .hd { flex-wrap: wrap; }
+    .ov .hd > b { margin-inline-end: auto; }
     .steps .active { border-color: var(--navy); color: var(--navy); font-weight: 700; }
     .steps .active .n { background: var(--navy); color: var(--onNavy); }
     #step1 > form > .g > div { width: auto; }
     #step1 > .fnav { margin-top: 16px; }
     .kv2 > span:first-child { overflow-wrap: anywhere; }
     .kv2 img { display: block; width: min(150px, 100%); height: auto; }
-    .student-content { padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); }
+    .profile-editor { display: flex; flex-direction: column; gap: 16px; }
+    .profile-editor > .tab-content { padding: 0; margin: 0; }
+    .profile-editor .steps { flex-wrap: nowrap; }
+    .profile-editor .fh h2 { font-weight: 700; }
+    .profile-editor legend.lb { float: none; width: auto; }
+    .profile-editor > .tab-content > .tab-pane.active {
+        display: flex;
+        flex-direction: column;
+        gap: 18px;
+        padding: clamp(16px, 2.5vw, 24px);
+        border: 1px solid var(--line);
+        border-radius: 14px;
+        background: var(--card);
+    }
+    .profile-editor .tab-pane .inp[type="file"] { height: auto; min-height: 44px; padding-block: 8px; }
+    .profile-editor .tab-pane > .fnav { margin: 0; }
+    .profile-editor .panel .item .a, .profile-editor .test-score .a { flex-wrap: wrap; }
     .student-content .container { max-width: 100%; }
     .student-content .table-responsive { overflow-x: auto; }
     .student-content .offcanvas { max-width: 100vw; }
@@ -163,7 +191,6 @@
     .student-backdrop { display: none; }
 
     @media (max-width: 860px) {
-        .student-content { padding: 10px; }
         .student-content .card-body { padding: 14px; }
         .app.nav .student-backdrop {
             display: block;
@@ -176,7 +203,7 @@
         .student-content .offcanvas { width: min(100vw, 440px) !important; }
     }
     @media (max-width: 575px) {
-        .student-content .wizard .tab-pane form .row > [class*="col-"],
+        .profile-editor .tab-pane form .row > [class*="col-"],
         .student-content .offcanvas form .row > [class*="col-"] {
             width: 100%;
         }

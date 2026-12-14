@@ -78,26 +78,31 @@ window.initStudentEducation = function (root) {
     form.elements.diploma_instead.addEventListener('change', syncCards);
     root.querySelector('[data-select-bachelor]')?.addEventListener('click', () => {
         highest.value = '4';
-        syncCards();
+        highest.dispatchEvent(new Event('change', { bubbles: true }));
         highest.focus();
     });
     syncCards();
 
+    let saving = false;
     form.addEventListener('submit', async event => {
         event.preventDefault();
+        if (saving) return;
+        saving = true;
         showErrors();
-        const button = event.submitter;
-        if (button) button.disabled = true;
+        const buttons = form.querySelectorAll('button[type="submit"]');
+        for (const button of buttons) button.disabled = true;
         try {
             const payload = await request(root.dataset.saveUrl, new FormData(form));
             root.querySelector('[data-education-saved]').textContent = payload.success;
-            if (button?.value === 'continue') {
-                bootstrap.Tab.getOrCreateInstance(document.getElementById('step4-tab')).show();
+            form.dispatchEvent(new Event('student-form-saved', { bubbles: true }));
+            if (event.submitter?.value === 'continue') {
+                bootstrap.Tab.getOrCreateInstance(document.getElementById('step3-tab')).show();
             }
         } catch (problem) {
             showErrors(problem);
         } finally {
-            if (button) button.disabled = false;
+            saving = false;
+            for (const button of buttons) button.disabled = false;
         }
     });
 
@@ -114,16 +119,20 @@ window.initStudentEducation = function (root) {
             await request(root.dataset.saveUrl, data);
             const response = await request(root.dataset.documentUrl);
             const files = response.documents.concat(response.student_documents_data);
-            const certificate = files.find(file => String(file.document_type) === input.dataset.certificate);
+            const certificate = files.find(file => String(file.document_type) === input.dataset.certificate && file.view_url);
             const link = input.parentElement.querySelector('[data-certificate-link]');
             if (certificate) {
                 link.href = certificate.view_url;
                 link.hidden = false;
+                const remove = input.parentElement.querySelector('[data-certificate-delete]');
+                remove.dataset.id = certificate.id;
+                remove.hidden = false;
             }
-            input.value = '';
         } catch (problem) {
             showErrors(problem);
         } finally {
+            // Allow the same file to be selected again after a failed upload.
+            input.value = '';
             input.disabled = false;
         }
     });
