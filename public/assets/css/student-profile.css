@@ -2,7 +2,7 @@
     &{color-scheme:light dark;
     --bg:light-dark(#F4F6FB,#0E1330);--card:light-dark(#FFF,#171D42);--ink:light-dark(#1A1F36,#E8EAF6);--muted:light-dark(#4A5170,#AEB4D6);
     --line:light-dark(#E3E7F0,#2A3160);--line2:light-dark(#C9CFE0,#3A427A);--navy:light-dark(#111A66,#8E9BFF);--navyBg:light-dark(#EEF0FB,#222A63);--onNavy:light-dark(#FFF,#0E1330);
-    --cta:#C2410C;--ok:light-dark(#166534,#6EE7A0);--okBg:light-dark(#ECFDF3,#123526);--warn:light-dark(#92400E,#FCD34D);--warnBg:light-dark(#FFFBEB,#3A2E10);--bad:light-dark(#B91C1C,#FCA5A5);--badBg:light-dark(#FEF2F2,#3B1515)}
+    --ok:light-dark(#166534,#6EE7A0);--okBg:light-dark(#ECFDF3,#123526);--warn:light-dark(#92400E,#FCD34D);--warnBg:light-dark(#FFFBEB,#3A2E10);--bad:light-dark(#B91C1C,#FCA5A5);--badBg:light-dark(#FEF2F2,#3B1515)}
     &[data-theme=light]{color-scheme:light}&[data-theme=dark]{color-scheme:dark}
     *{box-sizing:border-box;min-width:0}
     &{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;container-type:inline-size}
@@ -12,7 +12,7 @@
     h1{margin:0;font-size:clamp(22px,3cqi,28px);font-weight:800;color:var(--navy)}
     .card{background:var(--card);border:1px solid var(--line);border-radius:14px}
     .btn{height:42px;padding:0 16px;border-radius:10px;border:1px solid var(--line2);background:var(--card);color:var(--navy);font-weight:700;font-size:14px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none}
-    .btn.go{background:var(--cta);border-color:var(--cta);color:#fff}.btn.navy{background:var(--navy);border-color:var(--navy);color:var(--onNavy)}
+    .btn.go,.btn.navy{background:var(--navy);border-color:var(--navy);color:var(--onNavy)}
     .btn.sm{height:34px;padding:0 10px;font-size:13px}.btn.danger{color:var(--bad)}
     .btn[disabled]{opacity:.45;cursor:not-allowed}
     .inp{width:100%;height:44px;padding:0 12px;border:1px solid var(--line2);border-radius:10px;background:var(--card);font-size:16px}
@@ -113,7 +113,11 @@
     .journey-list { list-style: none; margin: 0; padding: 0; }
     .journey .tl + .tl { padding-top: 0; }
     .hero + .journey, .hero + .note, .hero + .note + .journey { margin-top: 16px; }
-    .profile-editor .documentForm { align-self: flex-end; }
+    .profile-editor .steps { scroll-margin-top: 72px; }
+    .profile-editor .dr .p-bad { font-size: 11px; }
+    .profile-editor #step6 > .hint { margin: 0; }
+    .profile-editor .experience_details > * + * { margin-top: 14px; }
+    .profile-editor .dr .file .btn { flex: none; }
     .profile-editor [data-education-card]:has(.ttl .p-ok) { border: 1px solid var(--ok); }
     .profile-editor .panel .ttl { gap: 8px; flex-wrap: wrap; }
     .journey .sec p { margin: 0; font-size: 14px; }
@@ -186,8 +190,8 @@
         color: var(--onNavy);
     }
     .student-content .btn-warning {
-        background: var(--cta);
-        border-color: var(--cta);
+        background: var(--navy);
+        border-color: var(--navy);
         color: #fff;
     }
     .student-content td { overflow-wrap: anywhere; }
@@ -240,3 +244,12 @@
 }
 
 .oel-student .ptabs { flex-wrap: wrap; }
+
+.oel-student {
+    .passport-grid > :first-child { grid-column: 1 / -1; }
+    #passport_document { margin-top: 18px; }
+    .profile-editor #step4:has(.panel:not([hidden])) [data-bs-target="#testscrores"] { display: none; }
+    .profile-editor #step4 .panel { scroll-margin-top: 72px; }
+    .profile-editor .inp, .profile-editor .form-control { scroll-margin-top: 90px; }
+    .profile-editor [data-job-summary] .btn { margin-left: auto; }
+}

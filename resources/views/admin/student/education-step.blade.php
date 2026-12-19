@@ -109,25 +109,21 @@
                         </select>
                     </div>
                 </div>
-                <details>
-                    <summary>More details</summary>
-                    <div class="g">
-                        @foreach(['address' => 'Address', 'postal_zip' => 'Postal code'] as $field => $label)
-                            <div class="fld">
-                                <label for="{{ $field }}-{{ $key }}">{{ $label }}</label>
-                                <input class="inp" id="{{ $field }}-{{ $key }}" name="{{ $prefix }}[{{ $field }}]" value="{{ $record->$field ?? '' }}">
-                            </div>
-                        @endforeach
-                    </div>
-                </details>
+                @foreach (['address', 'postal_zip'] as $field)
+                    <input class="inp" type="hidden" name="{{ $prefix }}[{{ $field }}]" value="{{ $record->$field ?? '' }}">
+                @endforeach
                 <div class="fld">
-                    <label class="req" for="certificate-{{ $key }}">{{ $title }} certificate</label>
-                    <div class="fnav">
-                        <a class="btn sm" data-certificate-link href="{{ $certificate ? route('student-view-document', $certificate->id) : '#' }}" target="_blank" rel="noopener" @unless($certificate) hidden @endunless>View certificate</a>
-                        <button class="btn sm danger delete-document" type="button" data-certificate-delete data-id="{{ $certificate?->id }}" @unless($certificate) hidden @endunless>Remove certificate</button>
+                    <span class="lb req">{{ $title }} certificate / marksheet</span>
+                    <div class="file" data-certificate-row>
+                        <span data-certificate-name>{{ $certificate->image_name ?? ($certificate ? 'Saved certificate' : 'Not uploaded') }}</span>
+                        <a class="btn sm" data-certificate-link href="{{ $certificate ? route('student-view-document', $certificate->id) : '#' }}" target="_blank" rel="noopener" @unless($certificate) hidden @endunless>View</a>
+                        @if($canonical)
+                            <label class="btn sm" for="certificate-{{ $key }}" data-pick-certificate>{{ $certificate ? 'Replace' : 'Upload' }}</label>
+                        @endif
+                        <button class="btn sm danger" type="button" data-certificate-delete data-id="{{ $certificate?->id }}" @unless($certificate) hidden @endunless>Delete</button>
                     </div>
                     @if($canonical)
-                        <input type="file" id="certificate-{{ $key }}" data-certificate="{{ $canonical }}" accept=".pdf,.jpg,.jpeg,.png">
+                        <input type="file" hidden id="certificate-{{ $key }}" data-certificate="{{ $canonical }}" accept=".pdf,.jpg,.jpeg,.png">
                     @else
                         <p class="hint">This certificate type has not been added to the document master yet.</p>
                     @endif

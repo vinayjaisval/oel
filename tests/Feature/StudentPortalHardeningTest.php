@@ -207,7 +207,11 @@ class StudentPortalHardeningTest extends TestCase
             ->assertSee('Profile complete')
             ->assertSee('id="step3-tab"', false)
             ->assertSee('id="step5-tab"', false)
-            ->assertSee('id="lead-document"', false);
+            ->assertDontSee('id="lead-document"', false)
+            ->assertDontSee('lead-visa_document_type', false)
+            ->assertSee('data-document-rows', false)
+            ->assertSee('name="visa_document_type" value="passport"', false)
+            ->assertSee('name="doc_label"', false);
         $this->getJson('/student/edit-profile?progress=1')
             ->assertOk()
             ->assertJsonPath('percent', 0)
@@ -416,6 +420,17 @@ class StudentPortalHardeningTest extends TestCase
                 ->assertUnprocessable()->assertJsonValidationErrors('doc_label');
             $upload('cv', "%PDF-1.7\nreplacement")->assertOk();
             $this->assertSame(1, DB::table('student_documents')->where('document_type', 'cv')->count());
+            $cv = DB::table('student_documents')->where('document_type', 'cv')->first();
+            $this->getJson(route('get-student-document'))->assertOk()
+                ->assertJsonPath('documents.0.image_name', 'sample.pdf')
+                ->assertJsonPath('documents.0.size_bytes', strlen("%PDF-1.7\nreplacement"))
+                ->assertJsonPath('documents.0.view_url', route('student-view-document', $cv->id))
+                ->assertJsonStructure(['documents' => [['uploaded_at']]]);
+            for ($i = 0; $i < 3; $i++) {
+                $upload('letter_of_recommendation', "%PDF-1.7\nletter-{$i}")->assertOk();
+            }
+            $upload('letter_of_recommendation', "%PDF-1.7\nover-limit")
+                ->assertUnprocessable()->assertJsonValidationErrors('document');
             $upload('additional_documents', "%PDF-1.7\nother", 'example.pdf', 'Gap certificate')->assertOk();
             $upload('additional_documents', "%PDF-1.7\nother again", 'example.pdf', 'GAP CERTIFICATE')
                 ->assertUnprocessable()->assertJsonValidationErrors('doc_label');

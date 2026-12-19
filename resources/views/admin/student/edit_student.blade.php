@@ -28,7 +28,7 @@
                                         <button type="button" @class(['active' => $step === 1, 'done' => $completion['steps'][$label], 'miss' => !$completion['steps'][$label], 'education_data' => $step === 2]) id="step{{ $step }}-tab"
                                             data-bs-toggle="tab" data-bs-target="#step{{ $step }}" role="tab"
                                             aria-controls="step{{ $step }}" aria-selected="{{ $step === 1 ? 'true' : 'false' }}">
-                                            <span class="n" aria-hidden="true">{{ $step !== 1 && $completion['steps'][$label] ? '✓' : $loop->iteration }}</span>{{ $label }}
+                                            <span class="n" aria-hidden="true">{{ $step !== 1 && $completion['steps'][$label] ? '✓' : $loop->iteration }}</span>{{ [1 => 'General', 3 => 'Work'][$step] ?? $label }}
                                         </button>
                                     </li>
                                 @endforeach
@@ -43,7 +43,7 @@
                             <div class="tab-pane fade show active" role="tabpanel" id="step1"
                                 aria-labelledby="step1-tab">
                                 <div class="fh">
-                                    <h2>1. Personal</h2>
+                                    <h2>1. General</h2>
                                     @include('admin.student.profile-status', ['complete' => $completion['steps']['Personal']])
                                 </div>
                                 <form>
@@ -151,7 +151,7 @@
                                         </div>
                                     </div>
                                     <h3 class="mt-3">Passport</h3>
-                                    <div class="g mt-3">
+                                    <div class="g mt-3 passport-grid">
                                         <div class="col-4 mt-3">
                                             <div class="fld">
                                                 <fieldset>
@@ -179,34 +179,21 @@
                                                 <span class="err text-danger passport_number"></span>
                                             </div>
                                         </div>
-                                        <div class="col-4 mt-3" style="display: none" id="passport_document">
-                                            <div class="fld">
-                                                <label for="personal-passport_document">Passport
-                                                    Document</label>
-                                                <input  id="personal-passport_document" name="passport_document"
-                                                    value="{{ $about_student->passport_document ?? old('passport_document') }}"
-                                                    type="file" class="inp"
-                                                    >
 
-                                                @if ($passportUrl = \App\Support\StudentDocumentFile::publicUrl($about_student->passport_document ?? null))
-                                                    <a class="btn sm" href="{{ $passportUrl }}" target="_blank" rel="noopener">View saved passport</a>
-                                                @elseif (!empty($about_student->passport_document))
-                                                    <div class="hint">The saved passport file is unavailable.</div>
-                                                @endif
-                                                <span class="err text-danger passport_document"></span>
-                                            </div>
-                                        </div>
                                         <div class="col-4 mt-3" style="display: none" id="passport_expiry">
                                             <div class="fld">
-                                                <label for="personal-passport_expiry">Passport Expiry Date</label>
+                                                <label for="personal-passport_expiry">Expiry date</label>
                                                 <input  id="personal-passport_expiry" name="passport_expiry"
                                                     value="{{ $about_student->passport_expiry ?? old('passport_expiry') }}"
                                                     type="date" class="inp" placeholder="Passport Expiry Date"
                                                     autocomplete="off" min="{{ now()->toDateString() }}">
+                                                <div class="hint">Should be valid for 6+ months after your course starts.</div>
                                                 <span class="text-danger">{{ $errors->first('passport_expiry') }}</span>
                                             </div>
                                         </div>
                                     </div>
+                                        <div id="passport_document" class="note n-info">Upload the passport copy in the <b>Documents</b> step &mdash; it&rsquo;s only needed once.</div>
+
                                     <div class="mb-4 mt-3">
                                         <h3>Address</h3>
                                     </div>
@@ -285,12 +272,12 @@
                             </div>
                             <div class="tab-pane fade " role="tabpanel" id="step3" aria-labelledby="step3-tab">
                                 <div class="fh">
-                                    <h2>3. Work experience</h2>
+                                    <h2>3. Work</h2>
                                     @include('admin.student.profile-status', ['complete' => $completion['steps']['Work experience']])
                                 </div>
                                 <form>
                                     <div class="note n-bad" data-step-errors role="alert" hidden></div>
-                                    <fieldset class="fld mb-3"><legend class="lb req">Do you have work experience?</legend><div class="seg">
+                                    <fieldset class="fld mb-3"><legend class="lb">Do you have work experience?</legend><div class="seg">
 
                                         <label>
                                                 <input type="radio" name="work_experience" required id="work_experience_1" value="1"  @if ((string) ($about_student->work_experience ?? '') === '1') checked @endif>
@@ -302,103 +289,36 @@
                                         </label>
                                     </div></fieldset>
 
-                                    <div class="row mb-3 experience_details" style="display: none">
-                                        <div class="col-6">
-                                            <div class="fld">
-                                                <label for="profile-organization_name">Name of Organization</label>
-                                                <input
-                                                    value="{{ $about_student->organization_name ?? old('organization_name') }}"
-                                                    id="profile-organization_name" name="organization_name" type="text" class="inp"
-                                                    placeholder="Name of Organization" autocomplete="organization_name">
-                                                <span class="err text-danger organization_name"></span>
-                                            </div>
+                                    <input type="hidden" name="tab3" value="tab3">
+                                    <input type="hidden" name="mode_of_selary" value="{{ $about_student->mode_of_selary ?? '' }}">
+                                    <input type="hidden" name="job_profile" value="{{ $about_student->job_profile ?? '' }}">
+                                    <div class="experience_details" style="display:none">
+                                        <div class="fh"><h3>Jobs</h3><button type="button" class="btn sm navy" data-job-open>+ Add job</button></div>
+                                        <div class="item" data-job-summary hidden>
+                                            <div><div class="t"></div><div class="m"></div></div>
+                                            <button type="button" class="btn sm" data-job-open>Edit</button>
                                         </div>
-                                        <div class="col-6">
-                                            <div class="fld">
-                                                <label for="profile-position">Position</label>
-                                                <input type="hidden" name="tab3" value="tab3">
-                                                <input  id="profile-position" name="position" type="text"
-                                                    class="inp"
-                                                    value="{{ $about_student->position ?? old('position') }}"
-                                                    placeholder="Position" autocomplete="position">
-                                                <span class="err text-danger position"></span>
+                                        <div class="panel" data-job-panel hidden>
+                                            <div class="ttl"><b>Add job</b><button type="button" class="btn sm" data-job-cancel>Cancel</button></div>
+                                            <div class="g">
+                                                @foreach (['organization_name'=>'Organisation', 'position'=>'Position', 'working_from'=>'From', 'working_upto'=>'To'] as $field=>$label)
+                                                    <div class="fld">
+                                                        <label for="profile-{{ $field }}" @class(['req'=>$field !== 'working_upto'])>{{ $label }}</label>
+                                                        <input id="profile-{{ $field }}" class="inp" name="{{ $field }}" type="{{ str_starts_with($field,'working_') ? 'date' : 'text' }}" value="{{ $about_student->$field ?? '' }}">
+                                                        <span class="err text-danger {{ $field }}"></span>
+                                                    </div>
+                                                @endforeach
                                             </div>
+                                            <input type="hidden" name="working_status" value="{{ $about_student->working_status ?? 2 }}">
+                                            <label class="chk"><input type="checkbox" data-current-job @checked(($about_student->working_status ?? 2)==1)> I work here now</label>
+                                            <div class="fnav"><button type="button" class="btn navy next" data-save-only>Save job<span class="spinner-grow spinner-grow-sm d-none" aria-hidden="true"></span></button></div>
                                         </div>
-                                    </div>
-                                    <div class="row mb-3 experience_details"  style="display: none">
-                                        <div class="col-6">
-                                            <div class="fld">
-                                                <label for="profile-job_profile">Job Profile</label>
-                                                <input
-                                                    value="{{ $about_student->job_profile ?? old('job_profile') }}"
-                                                    id="profile-job_profile" name="job_profile" type="text" class="inp"
-                                                    placeholder="Job Profile" autocomplete="job_profile">
-                                                <span class="err text-danger job_profile"></span>
-                                            </div>
-                                        </div>
-                                        <div class="col-6">
-                                            <div class="fld">
-                                                <label for="profile-working_from">Working From</label>
-                                                <input  id="profile-working_from" name="working_from" type="date"
-                                                    class="inp"
-                                                    value="{{ $about_student->working_from ?? old('working_from') }}"
-                                                    placeholder="Working From" autocomplete="working_from">
-                                                <span class="err text-danger working_from"></span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="row mb-3 experience_details"  style="display: none">
-                                        <div class="col-6">
-                                            <div class="fld">
-                                                <label for="profile-working_upto">Working Upto</label>
-                                                <input
-                                                    value="{{ $about_student->working_upto ?? old('working_upto') }}"
-                                                    id="profile-working_upto" name="working_upto" type="date" class="inp"
-                                                    placeholder="Working Upto" autocomplete="working_upto">
-                                                <span class="err text-danger working_upto"></span>
-                                            </div>
-                                        </div>
-                                        <div class="col-6">
-                                            <div class="fld">
-                                                <label for="profile-mode_of_selary">Mode Of Salary</label>
-                                                <input  id="profile-mode_of_selary" name="mode_of_selary" type="text"
-                                                    class="inp"
-                                                    value="{{ $about_student->mode_of_selary ?? old('mode_of_selary') }}"
-                                                    placeholder="Bank transfer, cash, etc." autocomplete="mode_of_selary">
-                                                <span class="err text-danger mode_of_selary"></span>
-                                            </div>
-                                        </div>
-                                        <div class="col-6 mt-3">
-                                            <div class="fld">
-                                                <label for="profile-working_experience_document">Working Experience Document</label>
-                                                <input  id="profile-working_experience_document" name="working_experience_document" type="file"
-                                                    class="inp"
-                                                    value="{{ $about_student->working_experience_document ?? old('working_experience_document') }}"
-                                                    >
-                                                <span class="err text-danger working_experience_document"></span>
-                                            </div>
-                                        </div>
-                                    </div>
-                                    <div class="row mb-3 experience_details"  style="display: none">
-                                        <div class="col-12">
-                                            <div class="form-check">
-                                                <input class="form-check-input" type="radio" name="working_status" id="working_status1" value="1" {{ isset($about_student->working_status) && $about_student->working_status == 1 ? 'checked' : '' }}>
-                                                <label class="form-check-label" for="working_status1">
-                                                  I am working here
-                                                </label>
-                                            </div>
-                                            <div class="form-check">
-                                                <input class="form-check-input" type="radio" name="working_status" id="working_status2" value="2" {{ isset($about_student->working_status) && $about_student->working_status == 2 ? 'checked' : '' }}>
-                                                <label class="form-check-label" for="working_status2">
-                                                  I am not working here
-                                                </label>
-                                            </div>
-                                        </div>
+                                        <div class="note n-info">Upload experience letters in the <b>Documents</b> step.</div>
                                     </div>
                                 </form>
                                 <div class="fnav">
                                     <button type="button" class="btn previous">← Back</button>
-                                    <button type="button" class="btn go next">Save &amp; continue →<span class="spinner-grow spinner-grow-sm d-none" aria-hidden="true"></span></button>
+                                    <div class="r"><button type="button" class="btn go next">Save &amp; continue →<span class="spinner-grow spinner-grow-sm d-none" aria-hidden="true"></span></button></div>
                                 </div>
                             </div>
                             <div class="tab-pane fade" role="tabpanel" id="step4" aria-labelledby="step4-tab">
@@ -409,8 +329,6 @@
                                 <div class="fh">
                                     <h3>English &amp; other exams</h3>
                                     <div class="d-flex flex-wrap gap-2">
-                                        <button type="button" class="btn sm" data-bs-target="#gre_exam">GRE</button>
-                                        <button type="button" class="btn sm" data-bs-target="#gmat">GMAT</button>
                                         <button type="button" class="btn sm navy" data-bs-target="#testscrores">+ Add test score</button>
                                     </div>
                                 </div>
@@ -420,7 +338,7 @@
                                 </div>
                                 <div class="fnav">
                                     <button type="button" class="btn previous">← Back</button>
-                                    <button type="button" class="btn go skipform">Continue →<span class="spinner-grow spinner-grow-sm d-none" aria-hidden="true"></span></button>
+                                    <div class="r"><button type="button" class="btn go skipform">Save &amp; continue →<span class="spinner-grow spinner-grow-sm d-none" aria-hidden="true"></span></button></div>
                                 </div>
                             </div>
                             <div class="tab-pane fade" role="tabpanel" id="step5" aria-labelledby="step5-tab">
@@ -442,19 +360,9 @@
                                                 <input type="radio" name="ever_refused_visa" required value="No" {{ ($about_student->ever_refused_visa ?? null) === "No" ? 'checked' : '' }} onclick="showVisaDetails(this.value)"> No</label>
                                                 <span class="err text-danger ever_refused_visa"></span>
                                         </div>
-                                        <div class="col-12 visa_details_info" style="display: {{ ($about_student->ever_refused_visa ?? null) === "Yes" ? 'block' : 'none' }};">
-                                            <div class="fld">
-                                                <label for="profile-visa_details">Visa Details</label>
-                                                <input id="profile-visa_details" name="visa_details" value="{{ $about_student->visa_details ?? null }}"  type="text" class="inp" >
-                                                <span class="err text-danger visa_details"></span>
-                                            </div>
-                                        </div>
-                                        <div class="col-12 visa_details_info mt-2" style="display: {{ ($about_student->ever_refused_visa ?? null) === "Yes" ? 'block' : 'none' }};" >
-                                            <div class="fld">
-                                                <label for="profile-visa_documents">Upload Documents</label>
-                                                <input id="profile-visa_documents" name="visa_documents" value="{{ $about_student->visa_documents ?? null }}"  type="file" class="inp" >
-                                                <span class="err text-danger visa_details"></span>
-                                            </div>
+                                        <div class="fld visa_details_info" @if(($about_student->ever_refused_visa ?? '') !== 'Yes') style="display:none" @endif>
+                                            <label class="req" for="profile-visa_details">Which country, when, and the reason given</label>
+                                            <textarea id="profile-visa_details" name="visa_details" class="inp" maxlength="1000">{{ $about_student->visa_details ?? '' }}</textarea>
                                         </div>
                                     </div>
 
@@ -463,33 +371,20 @@
                                         <span class="lb req">Do you have a valid study permit or visa?</span>
                                         <div class="seg">
                                         <label>
-                                        <input type="radio" name="has_visa" required value="1" {{ (string) ($about_student->has_visa ?? '') === '1' ? 'checked' : '' }} onclick="studypermit(this.value)"> Yes </label><label>
-                                        <input type="radio" name="has_visa" required value="0" {{ (string) ($about_student->has_visa ?? '') === '0' ? 'checked' : '' }} onclick="studypermit(this.value)"> No</label>
+                                        <input type="radio" name="has_visa" required value="1" {{ (string) ($about_student->has_visa ?? '') === '1' ? 'checked' : '' }}> Yes </label><label>
+                                        <input type="radio" name="has_visa" required value="0" {{ (string) ($about_student->has_visa ?? '') === '0' ? 'checked' : '' }}> No</label>
                                         </div>
                                         <span class="err text-danger has_visa"></span>
                                     </div>
 
-                                    <div class="col-12 study_permit" style="display: {{ (string) ($about_student->has_visa ?? '') === '1' ? 'block' : 'none' }};">
-                                        <div class="fld">
-                                                <label for="profile-study_permit">Study Permit  Details</label>
-                                            <input id="profile-study_permit" name="study_permit" value="{{ $about_student->study_permit ?? null }}"  type="text" class="inp" >
-                                            <span class="err text-danger study_permit"></span>
-                                        </div>
-                                    </div>
-                                    <div class="col-12 study_permit mt-2" style="display: {{ (string) ($about_student->has_visa ?? '') === '1' ? 'block' : 'none' }};">
-                                        <div class="fld">
-                                                <label for="profile-study_permit_documents">Upload Documents</label>
-                                            <input id="profile-study_permit_documents" name="study_permit_documents" value="{{ $about_student->study_permit_documents ?? null }}"  type="file" class="inp" >
-                                            <span class="err text-danger visa_details"></span>
-                                        </div>
-                                    </div>
+                                    <input type="hidden" name="study_permit" value="{{ $about_student->study_permit ?? '' }}">
 
                                 </form>
                                 <div class="fnav">
                                     <button type="button" class="btn previous">← Back</button>
                                     <div class="r">
                                         <button type="button" class="btn next" data-save-only>Save<span class="spinner-grow spinner-grow-sm d-none" aria-hidden="true"></span></button>
-                                        <button type="button" class="btn go next">Save &amp; continue →<span class="spinner-grow spinner-grow-sm d-none" aria-hidden="true"></span></button>
+                                        <div class="r"><button type="button" class="btn go next">Save &amp; continue →<span class="spinner-grow spinner-grow-sm d-none" aria-hidden="true"></span></button></div>
                                     </div>
                                 </div>
                             </div>
@@ -499,48 +394,13 @@
                                     @include('admin.student.profile-status', ['complete' => $completion['steps']['Documents']])
                                 </div>
 
-                                <div class="note n-warn" data-required-document-count role="status" hidden></div>
-                                <div class="dr" data-education-summary>
-                                    <span class="ic" aria-hidden="true">!</span>
-                                    <div><div class="t">Education certificates</div><div class="m" data-certificate-summary>Upload certificates in each education card.</div></div>
-                                    <div class="a"><button class="btn sm" type="button" data-go-education>Manage in Education</button></div>
-                                </div>
-                                <form id="document" class="items mt-3">
-                                    <div data-document-errors class="note n-bad" role="alert" hidden></div>
-                                    <div class="g">
-                                        <div class="fld">
-                                            <label class="req" for="lead-visa_document_type">Document type</label>
-                                            <select class="inp" name="visa_document_type" id="lead-visa_document_type" required>
-                                                <option value="">Choose document type</option>
-                                                @foreach (\App\Support\StudentDocumentUploads::CATEGORIES as $key => [$label])
-                                                    <option value="{{ $key }}">{{ $label }}</option>
-                                                @endforeach
-                                                @foreach (\App\Support\StudentDocumentUploads::LEGACY_TYPES as $key)
-                                                    <option value="{{ $key }}">{{ ucfirst(str_replace('_', ' ', $key)) }}</option>
-                                                @endforeach
-                                            </select>
-                                        </div>
-                                        <div class="fld" data-document-label hidden>
-                                            <label for="document-label" class="req">Document name</label>
-                                            <input id="document-label" name="doc_label" class="inp" maxlength="255">
-                                            <div class="err" data-document-field="doc_label"></div>
-                                        </div>
-                                        <div class="fld">
-                                            <label class="req" for="lead-document">Document</label>
-                                            <input type="file" class="inp" name="document[]" id="lead-document" required multiple accept=".pdf,.jpg,.jpeg,.png">
-                                            <input type="hidden" name="tab6" value="tab6">
-                                            <div class="hint">PDF, JPG or PNG up to 5 MB per file.</div>
-                                            <div class="err" data-document-field="document"></div>
-                                        </div>
-                                    </div>
-                                </form>
-                                <button class="btn go documentForm" type="button">Upload</button>
-                                <div class="dl documents-data" aria-live="polite"></div>
+                                @include('admin.student.document-rows')
                                 <div class="note n-bad mt-3" data-document-load-error role="alert" hidden>
                                     Couldn’t load documents. <button type="button" class="btn sm" data-retry-documents>Retry</button>
                                 </div>
-                                <div class="fnav mt-4">
+                                <div class="fnav">
                                     <button class="btn previous" type="button">← Back</button>
+                                    <div class="r"><button class="btn navy" type="button" data-finish>Finish</button></div>
 
                                 </div>
                             </div>
@@ -638,12 +498,7 @@
                                 </div>
                             </div>
                             <div class="row result_receive_details" style="display: none">
-                                <div class="col-12 mt-2">
-                                    <div class="form-floating">
-                                        <input id="greExam-exam_document" name="exam_document" type="file"  class="form-control gre_score" value="{{$additional_qualification->exam_document  ?? null}}">
-                                        <label for="greExam-exam_document" class="form-label">GRE exam document</label>
-                                    </div>
-                                </div>
+                                <div class="note n-info">Upload the scorecard / MOI letter in the <b>Documents</b> step.</div>
                             </div>
                         </form>
                         <div class="col-md-12 float-end"><button type="button"
@@ -744,12 +599,7 @@
                                 </div>
                             </div>
                             <div class="row gmat_details" style="display: none">
-                                <div class="col-12 mt-2">
-                                    <div class="form-floating">
-                                        <input id="gmatform-exam_document" name="exam_document" type="file"  class="form-control gmat_score" value="{{$gmat->exam_document  ?? null}}">
-                                        <label for="gmatform-exam_document" class="form-label">Exam Document</label>
-                                    </div>
-                                </div>
+                                <div class="note n-info">Upload the scorecard / MOI letter in the <b>Documents</b> step.</div>
                             </div>
                         </form>
                         <div class="col-md-12"><button type="button"
@@ -763,7 +613,7 @@
      <div class="offcanvas offcanvas-end border-0 " tabindex="-1" id="testscrores">
         <div class="sidebar-headerset" style="  box-shadow: 0 1.6rem 3rem rgba(0,0,0,.1);">
             <div class="sidebar-headersets">
-                <h5>Add Test Score</h5>
+                <h5>Add test score</h5>
                 <div class="responseMessage"></div>
             </div>
             <div class="sidebar-headerclose">
@@ -775,39 +625,28 @@
                 <div class="card-stretch-full">
                     <div class="row g-4">
                         <form id="testscore">
-                            <label class="form-check-label" for="eng_prof_level_result">Have you received your result?</label><br>
-                            <div class="col-lg-12">
-                                <div class="form-check ">
-                                    <input class="form-check-input " id="eng_prof_level_result1" type="radio" name="eng_prof_level_result"  value="1"  >
-                                    <label class="form-check-label" for="eng_prof_level_result1">Yes</label>
-                                </div>
-                                <div class="form-check ">
-                                    <input class="form-check-input" type="radio" name="eng_prof_level_result"  value="0"  >
-                                    <label class="form-check-label" for="eng_prof_level_result">No</label>
-                                </div>
-                            </div>
-                            <label class="form-check-label" for="result_receive">TOEFL/IELTS/PTE/DET Waiver</label><br>
-                            <div class="col-lg-12">
-                                <div class="form-check ">
-                                    <input class="form-check-input "  type="radio" name="ielts_waiver"  value="1" >
-                                    <label class="form-check-label" for="ielts_waiver">Yes</label>
-                                </div>
-                                <div class="form-check ">
-                                    <input class="form-check-input" id="ielts_waiver" type="radio" name="ielts_waiver"  value="0" >
-                                    <label class="form-check-label" for="ielts_waiver">No</label>
-                                </div>
-                            </div>
+                            <input type="hidden" name="ielts_waiver" value="0">
                             <div class="row " >
                                 <div class="col-12 mt-2">
                                     <div class="form-floating">
                                         <select class="form-control eng_prof_level" name="type" id="lead-type" placeholder="Exam Type">
-                                            <option value="">--Select--</option>
+                                            <option value="">Select</option>
+                                            <option value="GRE">GRE</option>
+                                            <option value="GMAT">GMAT</option>
+                                            <option value="waiver">English waiver</option>
                                             @foreach ($eng_prof_level as $item)
                                               <option value="{{$item->name}}">{{$item->name}}</option>
                                             @endforeach
                                         </select>
-                                        <label for="lead-type" class="form-label">Exam Type</label>
+                                        <label for="lead-type" class="form-label req">Exam</label>
                                         <span class="text-danger type"></span>
+                                    </div>
+                                </div>
+                                <div class="fld" data-result-question hidden>
+                                    <span class="lb req">Have you received your result?</span>
+                                    <div class="seg">
+                                        <label><input type="radio" name="eng_prof_level_result" value="1"> Yes</label>
+                                        <label><input type="radio" name="eng_prof_level_result" value="0"> No</label>
                                     </div>
                                 </div>
                                 <input type="hidden" name="eng_prof_level_score" value="" id="eng_prof_level_score">
@@ -860,13 +699,7 @@
                                         <span class="text-danger total_score"></span>
                                     </div>
                                 </div>
-                                <div class="col-12 mt-2 eng_prof_level_details" style="display: none">
-                                    <div class="form-floating">
-                                        <input id="lead-exam_document" name="exam_document" type="file" class="form-control eng_prof_score" placeholder="Average" autocomplete="exam_document" value="">
-                                        <label for="lead-exam_document" class="form-label">Exam Document</label>
-                                        <span class="text-danger exam_document"></span>
-                                    </div>
-                                </div>
+                                <div class="note n-info">Upload the scorecard / MOI letter in the <b>Documents</b> step.</div>
                                 <div class="col-12 mt-2 ielts_waiver_details" style="display: none">
                                     <div class="form-check">
                                         <input id="testscore-english_marks_check" class="form-check-input" type="checkbox"  name="english_marks_check" value="1">
@@ -888,7 +721,7 @@
                             </div>
                         </form>
                         <div class="col-md-12"><button type="button"
-                            class="btn btn-info  py-6 testscore">Save</button></div>
+                            class="btn btn-info  py-6 testscore">Save test score</button></div>
                     </div>
                 </div>
             </div>
@@ -996,13 +829,7 @@
                                         <span class="text-danger total_score"></span>
                                     </div>
                                 </div>
-                                <div class="col-12 mt-2 eng_prof_level_details_edit" style="display: none">
-                                    <div class="form-floating">
-                                        <input id="lead_exam_document_edit" name="exam_document_edit" type="file" class="form-control eng_prof_score_edit" placeholder="Average" autocomplete="exam_document" value="">
-                                        <label for="lead_exam_document_edit" class="form-label">Exam Document</label>
-                                        <span class="text-danger exam_document"></span>
-                                    </div>
-                                </div>
+                                <div class="note n-info">Upload the scorecard / MOI letter in the <b>Documents</b> step.</div>
                                 <div class="col-12 mt-2 ielts_waiver_details" style="display: none">
                                     <div class="form-check">
                                         <input class="form-check-input" type="checkbox" id="english_marks_check" name="english_marks_check" value="1">
@@ -1025,7 +852,7 @@
                             </div>
                         </form>
                         <div class="col-md-12"><button type="button"
-                            class="btn btn-info  py-6 testscore_edit">Save</button></div>
+                            class="btn btn-info  py-6 testscore_edit">Save test score</button></div>
                     </div>
                 </div>
             </div>
@@ -1033,6 +860,7 @@
     </div>
 @endsection
 @section('student-scripts')
+<script src="{{ asset('assets/js/student-documents.js') }}?v={{ filemtime(public_path('assets/js/student-documents.js')) }}"></script>
 <script src="{{ asset('assets/js/student-education.js') }}?v={{ filemtime(public_path('assets/js/student-education.js')) }}"></script>
 <script>
     window.initStudentEducation(document.querySelector('[data-education-editor]'));
@@ -1051,18 +879,7 @@
             }
         }
     }
-    function studypermit(value) {
-        var visaDetails = document.getElementsByClassName('study_permit');
-        if (value == '1') {
-            for (var i = 0; i < visaDetails.length; i++) {
-                visaDetails[i].style.display = 'block';
-            }
-        } else {
-            for (var i = 0; i < visaDetails.length; i++) {
-                visaDetails[i].style.display = 'none';
-            }
-        }
-    }
+
 
     $(function () {
         const selector = 'input[name="passport_status"]';
@@ -1121,10 +938,11 @@
                     const special = { GRE: '#gre_exam', GMAT: '#gmat' }[score.type];
                     const row = $('<article class="item">');
                     const copy = $('<div>').append($('<div class="t">').text(score.type || 'Exam'));
+                    if (score.total_score != null) copy.find('.t').append(' ', $('<span class="pill p-ok">').text(score.total_score));
                     const date = score.exam_date || score.date_of_exam;
                     const detail = [
                         date, score.result_receive == 0 ? 'Result awaited' : null,
-                        score.total_score != null ? 'Total ' + score.total_score : null,
+
                         score.average_score != null ? 'Overall ' + score.average_score : null,
                         score.listening_score != null ? 'Listening ' + score.listening_score : null,
                         score.verbal_score != null ? 'Verbal ' + score.verbal_score : null,
@@ -1183,7 +1001,7 @@
             const stepOrder = { step1: 1, step2: 2, step3: 6, step4: 3, step5: 5, step6: 4 };
             const showStep = oldId => bootstrap.Tab.getOrCreateInstance(document.getElementById('step' + oldId + '-tab')).show();
             const editor = document.querySelector('.profile-editor');
-            let passportSaved = @json((bool) ($about_student->passport_document ?? false));
+
             const syncPostalCode = () => {
                 const postal = document.getElementById('personal-zip');
                 postal.required = document.getElementById('personal-country_id').value === '101';
@@ -1223,10 +1041,10 @@
             }
             editor.addEventListener('student-form-saved', updateProgress);
             editor.addEventListener('student-record-changed', updateProgress);
-            for (const form of editor.querySelectorAll('#step1 form, #step3 form, #step5 form, #document')) {
+            for (const form of editor.querySelectorAll('#step1 form, #step3 form, #step5 form')) {
                 form.addEventListener('submit', event => {
                     event.preventDefault();
-                    form.closest('.tab-pane').querySelector('.go.next, .documentForm').click();
+                    form.closest('.tab-pane').querySelector('.go.next').click();
                 });
             }
             function handleNext() {
@@ -1243,7 +1061,12 @@
                 document.querySelectorAll('#myTab button').forEach((tab, index) => {
                     tab.querySelector('.n').textContent = tab !== this && tab.classList.contains('done') ? '✓' : index + 1;
                 });
-                this.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+                document.querySelector('[data-profile-toast]').classList.remove('on');
+                const pills = this.closest('.steps');
+                pills.scrollLeft += this.getBoundingClientRect().left - pills.getBoundingClientRect().left - (pills.clientWidth - this.offsetWidth) / 2;
+                const top = pills.getBoundingClientRect().top;
+                const offset = document.querySelector('.header').offsetHeight + 12;
+                if (top < offset || top > innerHeight - 100) window.scrollBy(0, top - offset);
                 if (stepOrder[this.getAttribute('aria-controls')]) {
                     const url = new URL(location.href);
                     url.searchParams.set('step', stepOrder[this.getAttribute('aria-controls')]);
@@ -1258,26 +1081,6 @@
             $('.skipform').on('click', function(event) {
                 handleNext();
             });
-            function deleteDocument(id) {
-                Swal.fire({
-                    title: 'Are you sure?',
-                    text: "You won't be able to revert this!",
-                    icon: 'warning',
-                    showCancelButton: true,
-                    confirmButtonColor: '#3085d6',
-                    cancelButtonColor: '#d33',
-                    confirmButtonText: 'Yes, delete it!'
-                }).then(({ isConfirmed }) => {
-                    if (isConfirmed) {
-                        setupCSRF();
-                        $.get("{{ route('delete-student-document') }}", { id }, () => {
-                            showFeedback('Document has been deleted.');
-                            updateProgress();
-                            refreshDocuments();
-                        }).fail(() => showFeedback('Could not delete. Please try again.', true));
-                    }
-                });
-            }
             const toast = document.querySelector('[data-profile-toast]');
             let toastTimer;
             function showFeedback(message, failed = false) {
@@ -1288,117 +1091,50 @@
                 toastTimer = setTimeout(() => toast.classList.remove('on'), 3000);
             }
 
-            let documentRequest;
-            function documents_list() {
-                if (documentRequest) return documentRequest;
-                const list = $('.documents-data');
-                const error = $('[data-document-load-error]').prop('hidden', true);
-                list.attr('aria-busy', 'true');
-                setupCSRF();
-                documentRequest = $.get("{{ route('get-student-document') }}").done(response => {
-                    list.empty();
-                    const documents = response.student_documents_data.concat(response.documents);
-                    const categories = @json(\App\Support\StudentDocumentUploads::CATEGORIES);
-                    const allCards = [...document.querySelectorAll('[data-education-card]')];
-                    for (const card of allCards) {
-                        const aliases = JSON.parse(card.dataset.certificateTypes);
-                        const saved = documents.find(file => aliases.includes(String(file.document_type)) && file.view_url);
-                        const view = card.querySelector('[data-certificate-link]');
-                        const remove = card.querySelector('[data-certificate-delete]');
-                        view.hidden = !saved;
-                        remove.hidden = !saved;
-                        if (saved) {
-                            view.href = saved.view_url;
-                            remove.dataset.id = saved.id;
-                        }
-                    }
-                    const cards = allCards.filter(card => !card.hidden);
-                    const certificates = cards.map(card => ({
-                        title: card.dataset.cardTitle,
-                        present: !card.querySelector('[data-certificate-link]').hidden,
-                    }));
-                    let missing = certificates.filter(entry => !entry.present).length;
-                    const education = editor.querySelector('[data-education-summary]');
-                    const uploaded = certificates.length > 0 && !missing;
-                    education.classList.toggle('has', uploaded);
-                    education.classList.toggle('no', !uploaded);
-                    education.querySelector('.ic').textContent = uploaded ? '✓' : '!';
-                    const rendered = new Set();
-                    for (const [key, [label, limit, aliases]] of Object.entries(categories)) {
-                        const files = documents.filter(file => [key, ...aliases].includes(String(file.document_type)));
-                        const required = ['passport', 'english_scorecard', 'statement_of_purpose'].includes(key);
-                        const legacyPassport = key === 'passport' && passportSaved;
-                        const present = files.length > 0 || legacyPassport;
-                        if (required && !present) missing++;
-                        const row = $('<div class="dr">').addClass(present ? 'has' : 'no');
-                        row.append($('<span class="ic" aria-hidden="true">').text(present ? '✓' : required ? '!' : '·'));
-                        row.append($('<div>').append($('<div class="t">').text(label),
-                            $('<div class="m">').text(required ? (present ? 'Required · uploaded' : 'Required · missing') : 'Up to ' + limit)));
-                        const actions = $('<div class="a">');
-                        actions.append($('<button type="button" class="btn sm">').text(present && limit === 1 ? 'Replace' : 'Upload').on('click', () => {
-                            const select = document.getElementById('lead-visa_document_type');
-                            select.value = key;
-                            select.dispatchEvent(new Event('change'));
-                            document.getElementById(key === 'additional_documents' ? 'document-label' : 'lead-document').focus();
-                        }));
-                        row.append(actions);
-                        const items = $('<div class="files">');
-                        for (const file of files) {
-                            rendered.add(file.id);
-                            items.append(documentRow(file));
-                        }
-                        if (files.length) row.append(items);
-                        list.append(row);
-                    }
-                    const remaining = documents.filter(file => !rendered.has(file.id));
-                    if (remaining.length) {
-                        list.append($('<h3>').text('Education certificates and other saved files'));
-                        for (const file of remaining) list.append(documentRow(file));
-                    }
-                    const status = document.querySelector('[data-required-document-count]');
-                    status.textContent = missing ? missing + ' required document' + (missing === 1 ? '' : 's') + ' still missing.' : 'All required documents uploaded.';
-                    status.hidden = false;
-                    status.classList.toggle('n-warn', missing > 0);
-                    status.classList.toggle('n-ok', missing === 0);
-                    document.querySelector('[data-certificate-summary]').textContent = certificates.map(entry =>
-                        entry.title + (entry.present ? ' ✓' : ' · missing')).join(' · ') || 'Choose your highest education first.';
-                }).fail(() => error.prop('hidden', false)).always(() => {
-                    documentRequest = null;
-                    list.removeAttr('aria-busy');
-                });
-                return documentRequest;
+            editor.addEventListener('student-validation-error', () => showFeedback('Please fix the highlighted fields', true));
+            const job = editor.querySelector('#step3 form');
+            const panel = job.querySelector('[data-job-panel]');
+            const details = job.querySelector('[data-job-summary]');
+            const current = job.querySelector('[data-current-job]');
+            const fields = job.elements;
+            function syncCurrent() {
+                fields.working_status.value = current.checked ? '1' : '2';
+                fields.working_upto.disabled = current.checked;
             }
-
-            function documentRow(file) {
-                const row = $('<div class="file">').append($('<span>').text(
-                    file.doc_label || file.image_name || file.name || 'Saved document'
-                ));
-                if (file.view_url) {
-                    row.append($('<a class="btn sm" target="_blank" rel="noopener">').attr('href', file.view_url).text('View'));
-                } else {
-                    row.append($('<span class="miss">').text('File unavailable'));
+            function displayJob(editing) {
+                const saved = !!fields.organization_name.value;
+                panel.hidden = !editing;
+                details.hidden = editing || !saved;
+                job.querySelector('[data-job-open]').hidden = editing || saved;
+                panel.querySelector('b').textContent = saved ? 'Edit job' : 'Add job';
+                details.querySelector('.t').textContent = fields.position.value + ' · ' + fields.organization_name.value;
+                details.querySelector('.m').textContent = fields.working_from.value + ' – ' +
+                    (current.checked ? 'Present' : fields.working_upto.value);
+                syncCurrent();
+            }
+            current.onchange = syncCurrent;
+            job.querySelectorAll('[data-job-open]').forEach(button => button.onclick = () => displayJob(true));
+            job.querySelector('[data-job-cancel]').onclick = () => {
+                job.reset();
+                job.querySelector('[data-step-errors]').hidden = true;
+                job.querySelector('.experience_details').style.display = fields.work_experience.value === '1' ? 'block' : 'none';
+                displayJob(false);
+                job.dispatchEvent(new Event('student-form-discarded', { bubbles: true }));
+            };
+            job.addEventListener('student-form-saved', () => {
+                for (const field of job.querySelectorAll('input')) {
+                    if (field.matches('[type=radio],[type=checkbox]')) field.defaultChecked = field.checked;
+                    else field.defaultValue = field.value;
                 }
-                return row.append($('<button type="button" class="btn sm danger delete-document">').attr('data-id', file.id).text('Delete'));
-            }
-            function refreshDocuments() {
-                if (documentRequest) {
-                    documentRequest.always(documents_list);
-                } else {
-                    documents_list();
-                }
-            }
-
-            $('[data-student-page="student-edit"]').on('click', '.delete-document', function(event) {
-                event.preventDefault();
-                deleteDocument(this.dataset.id);
+                displayJob(false);
             });
-            $('[data-retry-documents]').on('click', documents_list);
-            $('#step6-tab').on('shown.bs.tab', documents_list);
-            if (requestedTab === 6) documents_list();
+            displayJob(false);
+            window.initStudentDocuments(editor, showFeedback);
             $('.next').on('click', function(event) {
                 event.preventDefault();
                 if (this.classList.contains('disabled')) return;
                 const activeForm = this.closest('.tab-pane').querySelector('form');
+                if (activeForm === job && fields.work_experience.value === '1' && !fields.organization_name.value) displayJob(true);
                 if (!activeForm.reportValidity()) return;
                 var spinner = this.querySelector('.spinner-grow');
                 spinner.classList.remove('d-none');
@@ -1425,7 +1161,7 @@
                     $('.next').removeClass('disabled').prop('disabled', false);
                     activeForm.dispatchEvent(new Event('student-form-saved', { bubbles: true }));
                     if (activeForm.elements.tab1) {
-                        passportSaved ||= !!activeForm.elements.passport_document.files.length;
+
                         const name = [activeForm.elements.first_name.value, activeForm.elements.last_name.value];
                         editor.querySelector('.ph h2').textContent = name.join(' ');
                         editor.querySelector('.ph .av').textContent = name.map(part => part[0]).join('').toUpperCase();
@@ -1456,6 +1192,7 @@
                             first ??= field;
                         }
                     }
+                    if (first) showFeedback('Please fix the highlighted fields', true);
                     first?.focus();
                 });
             });
@@ -1479,8 +1216,17 @@
                     form.dispatchEvent(new Event('student-form-discarded', { bubbles: true }));
                     panel.hidden = true;
                 });
-                testStep.querySelector('.fnav').before(panel);
+                testStep.querySelector('.test-score').before(panel);
             }
+            const examType = document.getElementById('lead-type');
+            examType.addEventListener('change', () => {
+                const special = { GRE: 'gre_exam', GMAT: 'gmat' }[examType.value];
+                if (!special) return;
+                examType.value = '';
+                examType.form.dispatchEvent(new Event('student-form-discarded', { bubbles: true }));
+                document.getElementById('testscrores').hidden = true;
+                document.getElementById(special).hidden = false;
+            });
             testStep.addEventListener('click', event => {
                 const trigger = event.target.closest('[data-bs-target]');
                 const id = trigger?.dataset.bsTarget?.slice(1);
@@ -1496,6 +1242,7 @@
                 form.querySelectorAll('[data-exam-error]').forEach(node => node.remove());
                 form.querySelectorAll('[aria-invalid="true"]').forEach(node => node.removeAttribute('aria-invalid'));
                 if (!xhr) return;
+                showFeedback('Please fix the highlighted fields', true);
                 const summary = document.createElement('p');
                 summary.className = 'note n-bad';
                 summary.dataset.examError = '';
@@ -1532,12 +1279,19 @@
                     event.preventDefault();
                     const button = $(this);
                     if (button.hasClass('disabled')) return;
+                    if (id === 'testscore' && !examType.value) {
+                        showTestErrors(form, { responseJSON: { errors: { type: ['Choose the exam.'] } } });
+                        examType.focus();
+                        return;
+                    }
                     if (!form.reportValidity()) return;
                     button.addClass('disabled').prop('disabled', true).attr('aria-busy', 'true');
                     showTestErrors(form);
                     setupCSRF();
+                    const examData = new FormData(form);
+                    if (id === 'testscore' && examType.value === 'waiver') examData.delete('type');
                     $.ajax({
-                        url, type: 'POST', data: new FormData(form),
+                        url, type: 'POST', data: examData,
                         headers: { Accept: 'application/json' },
                         processData: false, contentType: false,
                     }).done(() => {
@@ -1584,59 +1338,7 @@
                 });
             });
 
-            const documentForm = document.getElementById('document');
-            const documentType = documentForm.elements.visa_document_type;
-            const documentLabel = documentForm.querySelector('[data-document-label]');
-            const documentErrors = documentForm.querySelector('[data-document-errors]');
-            const documentFile = document.getElementById('lead-document');
-            const syncDocumentType = () => {
-                documentLabel.hidden = documentType.value !== 'additional_documents';
-                documentLabel.querySelector('input').required = !documentLabel.hidden;
-            };
-            documentType.addEventListener('change', syncDocumentType);
-            $('.documentForm').on('click', function(event) {
-                event.preventDefault();
-                const button = $(this);
-                if (button.hasClass('disabled')) return;
-                if (!documentForm.reportValidity()) return;
-                button.addClass('disabled').prop('disabled', true).attr('aria-busy', 'true');
-                documentErrors.hidden = true;
-                documentForm.querySelectorAll('[data-document-field]').forEach(node => node.textContent = '');
-                documentFile.removeAttribute('aria-invalid');
-                documentType.removeAttribute('aria-invalid');
-                documentForm.elements.doc_label.removeAttribute('aria-invalid');
-                setupCSRF();
-                $.ajax({
-                    url: '{{ route('student/student-store') }}',
-                    type: 'POST',
-                    data: new FormData(documentForm),
-                    headers: { Accept: 'application/json' },
-                    processData: false,
-                    contentType: false,
-                }).done(() => {
-                    documentFile.value = '';
-                    documentForm.elements.doc_label.value = '';
-                    documentForm.dispatchEvent(new Event('student-form-saved', { bubbles: true }));
-                    refreshDocuments();
-                    showFeedback('Document uploaded');
-                }).fail(xhr => {
-                    const errors = xhr.responseJSON?.errors || {};
-                    documentErrors.textContent = xhr.status === 419
-                        ? 'Your session expired, please log in again.'
-                        : Object.values(errors).flat().join(' ') || (xhr.status === 0
-                            ? "Couldn't save, check your connection. Select Upload to retry."
-                            : "Couldn't upload this document. Please try again.");
-                    documentErrors.hidden = false;
-                    for (const field of documentForm.querySelectorAll('[data-document-field]')) {
-                        const key = Object.keys(errors).find(name => name.split('.')[0] === field.dataset.documentField);
-                        if (key) field.textContent = errors[key][0];
-                    }
-                    const invalid = errors.doc_label ? documentForm.elements.doc_label
-                        : errors.visa_document_type ? documentType : documentFile;
-                    invalid.setAttribute('aria-invalid', 'true');
-                    invalid.focus();
-                }).always(() => button.removeClass('disabled').prop('disabled', false).removeAttr('aria-busy'));
-            });
+
             function toggleDetails(inputName, inputId, detailClass) {
                 $(`input[name="${inputName}"]`).on('change', function() {
                     if ($(`#${inputId}`).is(':checked')) {
@@ -1652,6 +1354,13 @@
             function syncEnglishFields(form, suffix) {
                 const selectedType = form.elements.namedItem('type' + suffix)?.value || '';
                 const received = form.elements.namedItem('eng_prof_level_result' + suffix)?.value === '1';
+                if (!suffix) {
+                    form.elements.ielts_waiver.value = selectedType === 'waiver' ? '1' : '0';
+                    form.elements.ielts_waiver.disabled = selectedType !== 'waiver' && !form.elements.eng_prof_level_result.value;
+                    const question = form.querySelector('[data-result-question]');
+                    question.hidden = !selectedType || selectedType === 'waiver';
+                    question.querySelectorAll('input').forEach(input => input.disabled = question.hidden);
+                }
                 const waiver = form.elements.namedItem('ielts_waiver' + suffix)?.value === '1';
                 $(form).find('.ielts_waiver_details').toggleClass('d-none', !waiver).toggle(waiver);
                 $(form).find('.ielts_waiver_details :input').prop('disabled', !waiver);
@@ -1659,13 +1368,14 @@
                 const date = form.elements.namedItem('exam_date' + suffix);
                 [type, date].forEach(input => {
                     if (!input) return;
-                    input.disabled = waiver;
-                    $(input.closest('.col-12, .col-6')).toggle(!waiver);
+                    if (input === type && !suffix) return;
+                    input.disabled = waiver || !selectedType;
+                    $(input.closest('.col-12, .col-6')).toggle(!input.disabled);
                 });
-                for (const name of ['listening_score', 'reading_score', 'writing_score', 'speaking_score', 'average_score', 'total_score', 'exam_document']) {
+                for (const name of ['listening_score', 'reading_score', 'writing_score', 'speaking_score', 'average_score', 'total_score']) {
                     const input = form.elements.namedItem(name + suffix);
                     if (!input) continue;
-                    const visible = !waiver && received && (selectedType !== 'DET' || name === 'total_score' || name === 'exam_document');
+                    const visible = !waiver && received && (selectedType !== 'DET' || name === 'total_score');
                     $(input.closest('.col-12, .col-6')).toggle(visible);
                     input.disabled = !visible;
                 }
@@ -1674,7 +1384,7 @@
                 const form = document.getElementById(id);
                 form.addEventListener('change', ({ target }) => {
                     for (const field of ['eng_prof_level_result', 'ielts_waiver']) {
-                        if (target.name !== field + suffix && target.value === '1' &&
+                        if (suffix && target.name !== field + suffix && target.value === '1' &&
                             ['eng_prof_level_result' + suffix, 'ielts_waiver' + suffix].includes(target.name)) {
                             form.elements.namedItem(field + suffix).value = '0';
                         }

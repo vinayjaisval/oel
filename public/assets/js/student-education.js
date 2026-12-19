@@ -63,6 +63,7 @@ window.initStudentEducation = function (root) {
         errorBox.textContent = problem ? Object.values(problem.fields || {}).flat().join(' ') || problem.message : '';
         errorBox.hidden = !problem;
         if (!problem) return;
+        root.dispatchEvent(new Event('student-validation-error', { bubbles: true }));
         let first;
         for (const [key, errors] of Object.entries(problem.fields || {})) {
             const inline = [...form.querySelectorAll('[data-field-error]')].find(node => node.dataset.fieldError === key);
@@ -87,6 +88,17 @@ window.initStudentEducation = function (root) {
         highest.dispatchEvent(new Event('change', { bubbles: true }));
         highest.focus();
     });
+    for (const scheme of form.querySelectorAll('select[id^="scheme-"]')) {
+        const max = scheme.closest('[data-education-card]').querySelector('input[name$="[max_score]"]');
+        function syncMaximum() {
+            const label = scheme.selectedOptions[0]?.textContent || '';
+            const scale = /percent|%/i.test(label) ? '100' : label.match(/(?:out of|scale of|\/)\s*(100|10|4)\b/i)?.[1];
+            max.closest('.fld').hidden = !scheme.value || !!scale;
+            if (scale) max.value = scale;
+        }
+        scheme.addEventListener('change', syncMaximum);
+        syncMaximum();
+    }
     syncCards();
 
     let saving = false;
@@ -129,6 +141,8 @@ window.initStudentEducation = function (root) {
             const certificate = files.find(file => String(file.document_type) === input.dataset.certificate && file.view_url);
             const link = input.parentElement.querySelector('[data-certificate-link]');
             if (certificate) {
+                input.parentElement.querySelector('[data-certificate-name]').textContent = certificate.image_name;
+                input.parentElement.querySelector('[data-pick-certificate]').textContent = 'Replace';
                 link.href = certificate.view_url;
                 link.hidden = false;
                 const remove = input.parentElement.querySelector('[data-certificate-delete]');
