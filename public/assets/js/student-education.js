@@ -37,10 +37,16 @@ window.initStudentEducation = function (root) {
         const cards = form.querySelector('[data-education-cards]');
         for (const card of cards.children) {
             card.hidden = !path.includes(card.dataset.educationCard);
+            for (const field of card.querySelectorAll('.inp')) field.disabled = card.hidden;
         }
-        for (const key of path) {
-            cards.append(cards.querySelector('[data-education-card="' + key + '"]'));
-        }
+        const levels = path.map(key => cards.querySelector('[data-education-card="' + key + '"]'));
+        levels.forEach((card, index) => {
+            card.querySelector('[data-level-number]').textContent = (index + 1) + '. ';
+            cards.append(card);
+        });
+        const summary = root.querySelector('[data-education-path]');
+        summary.hidden = !levels.length;
+        summary.textContent = levels.map(card => card.dataset.cardTitle).join(' → ') + '. Upload a certificate in each card.';
         const otherSchools = root.querySelector('[data-other-schools]');
         if (otherSchools) {
             const otherRows = [...otherSchools.querySelectorAll('[data-other-school]')];
@@ -95,7 +101,7 @@ window.initStudentEducation = function (root) {
             const payload = await request(root.dataset.saveUrl, new FormData(form));
             root.querySelector('[data-education-saved]').textContent = payload.success;
             form.dispatchEvent(new Event('student-form-saved', { bubbles: true }));
-            if (event.submitter?.value === 'continue') {
+            if (event.submitter?.value === 'continue' && root.closest('.tab-pane').classList.contains('active')) {
                 bootstrap.Tab.getOrCreateInstance(document.getElementById('step3-tab')).show();
             }
         } catch (problem) {
@@ -117,6 +123,7 @@ window.initStudentEducation = function (root) {
         input.disabled = true;
         try {
             await request(root.dataset.saveUrl, data);
+            root.dispatchEvent(new Event('student-record-changed', { bubbles: true }));
             const response = await request(root.dataset.documentUrl);
             const files = response.documents.concat(response.student_documents_data);
             const certificate = files.find(file => String(file.document_type) === input.dataset.certificate && file.view_url);
@@ -147,6 +154,7 @@ window.initStudentEducation = function (root) {
         if (button?.matches('[data-school-remove]') && window.confirm('Remove this school?')) {
             try {
                 await request(button.dataset.schoolRemove);
+                root.dispatchEvent(new Event('student-record-changed', { bubbles: true }));
                 button.closest('article').remove();
                 syncCards();
             } catch (problem) {
@@ -164,8 +172,12 @@ window.initStudentEducation = function (root) {
         event.preventDefault();
         const message = editor.querySelector('[data-other-school-error]');
         message.hidden = true;
+        const submit = editor.querySelector('[type="submit"]');
+        if (submit.disabled) return;
+        submit.disabled = true;
         try {
             await request(editor.action, new FormData(editor));
+            editor.dispatchEvent(new Event('student-form-saved', { bubbles: true }));
             const article = editor.closest('article');
             article.querySelector('.t').textContent = editor.elements.name.value;
             article.querySelector('.m').textContent = editor.elements.lead_documents_id.selectedOptions[0].textContent;
@@ -174,6 +186,8 @@ window.initStudentEducation = function (root) {
         } catch (problem) {
             message.textContent = Object.values(problem.fields || {}).flat().join(' ') || problem.message;
             message.hidden = false;
+        } finally {
+            submit.disabled = false;
         }
     });
 };

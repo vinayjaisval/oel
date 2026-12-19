@@ -141,12 +141,18 @@
     function markDirty(event) {
         const form = event.target.form;
         if (form && page.dataset.studentPage === 'student-edit' && !event.target.matches('[data-certificate]')) {
+            form.dataset.dirty = 'true';
             dirtyForms.add(form);
         }
     }
     shell.addEventListener('input', markDirty);
     shell.addEventListener('change', markDirty);
-    shell.addEventListener('student-form-saved', event => dirtyForms.delete(event.target));
+    for (const name of ['student-form-saved', 'student-form-discarded']) {
+        shell.addEventListener(name, event => {
+            dirtyForms.delete(event.target);
+            delete event.target.dataset.dirty;
+        });
+    }
     window.addEventListener('beforeunload', event => {
         if (dirtyForms.size) {
             event.preventDefault();

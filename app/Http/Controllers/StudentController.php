@@ -305,7 +305,7 @@ class StudentController extends Controller
         $education_history = EducationHistory::with('country', 'educationLevel', 'gradingScheme')->where('student_id', $about_student->id)->first();
         $student_id = $about_student->id;
         $test_score = DB::table('test_scores')->where('student_id', $student_id)->get();
-        $attended_school = SchoolAttended::with('country:id,name', 'document', 'educationLevel:id,name,program_level_id,program_sublevel_id', 'Student:id,user_id,first_name,last_name,country_id', 'province')->where('student_id', $student_id)->get();
+        $attended_school = SchoolAttended::with('country:id,name', 'document', 'educationLevel:id,name', 'province')->where('student_id', $student_id)->get();
         $additional_qualification = DB::table('additional_qualification')->where('student_id', $student_id)->whereIn('type', ['GRE', 'GMAT'])->get();
         $student_document = DB::table('student_documents')->where('student_id', $student_id)->get();
         $completion = app(StudentProfileCompletion::class)->calculate(
@@ -328,18 +328,28 @@ class StudentController extends Controller
         if (empty($about_student)) {
             abort(404);
         }
-        $state = !empty($about_student->province_id)
-            ? DB::table('province')->where('id', $about_student->province_id)->first(['id', 'name'])
-            : null;
+        if ($request->boolean('progress')) {
+            $id = $about_student->id;
+            return response()->json(app(StudentProfileCompletion::class)->calculate(
+                $about_student,
+                DB::table('education_history')->where('student_id', $id)->first(),
+                DB::table('school_attended')->where('student_id', $id)->get(),
+                DB::table('student_documents')->where('student_id', $id)->get(['document_type']),
+                DB::table('test_scores')->where('student_id', $id)->exists()
+                    || DB::table('additional_qualification')->where('student_id', $id)->whereIn('type', ['GRE', 'GMAT'])->exists(),
+                app(StudentEducation::class)->cards()
+            ));
+        }
+        $states = !empty($about_student->country_id)
+            ? DB::table('province')->where('country_id', $about_student->country_id)->orderBy('name')->pluck('name', 'id')
+            : collect();
         $countries = Country::all();
-        $progLabel = ProgramLevel::All();
-        $student_attendence = StudentAttendence::with('country', 'province', 'student')->WHERE('student_id', $about_student->id)->get();
+        $student_attendence = StudentAttendence::where('student_id', $about_student->id)->get();
         $qualifications = DB::table('additional_qualification')->where('student_id', $about_student->id)
             ->whereIn('type', ['GRE', 'GMAT'])->get();
         $additional_qualification = $qualifications->firstWhere('type', 'GRE');
         $gmat = $qualifications->firstWhere('type', 'GMAT');
         $test_score = DB::table('test_scores')->where('student_id', $about_student->id)->get();
-        $all_subject = Program::first();
         $student_document = DB::table('student_documents')->where('student_id', $about_student->id)->get();
         $eng_prof_level = EngProficiencyLevel::where('status', 1)->get();
         $education_history = DB::table('education_history')->where('student_id', $about_student->id)->first();
@@ -352,7 +362,7 @@ class StudentController extends Controller
             $about_student, $education_history, $student_attendence, $student_document,
             $test_score->isNotEmpty() || $additional_qualification || $gmat, $educationCards
         );
-        return view('admin.student.edit_student', compact('education_history', 'eng_prof_level', 'about_student', 'student_document', 'all_subject', 'gmat', 'test_score', 'countries', 'progLabel', 'student_attendence', 'additional_qualification', 'educationCards', 'educationSublevels', 'gradingSchemes', 'documentNames', 'completion', 'state'));
+        return view('admin.student.edit_student', compact('education_history', 'eng_prof_level', 'about_student', 'student_document', 'gmat', 'test_score', 'countries', 'student_attendence', 'additional_qualification', 'educationCards', 'educationSublevels', 'gradingSchemes', 'documentNames', 'completion', 'states'));
     }
 
     public function store_student(Request $request)
@@ -378,6 +388,7 @@ class StudentController extends Controller
                     'nullable', 'required_if:passport_status,I have',
                     $india ? 'regex:/^[A-Za-z][0-9]{7}$/' : 'regex:/^[A-Za-z0-9]{6,9}$/',
                 ],
+                'passport_document' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
                 'passport_expiry' => 'nullable|date_format:Y-m-d|after_or_equal:today',
                 'dob' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.$today->copy()->subYears(15)->toDateString(),
                     'after:'.$today->copy()->subYears(71)->toDateString()],
@@ -411,7 +422,7 @@ class StudentController extends Controller
             ];
             if ($request->hasFile('passport_document')) {
                 $file = $request->file('passport_document');
-                $filename = time() . '_' . $file->getClientOriginalName();
+                $filename = $file->hashName();
                 $passport_image = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 $student_data['passport_document'] = $passport_image;
@@ -423,10 +434,7 @@ class StudentController extends Controller
                 }
             }
             DB::table('student')->where('user_id', $student_id)->update($student_data);
-            $education_history = DB::table('education_history')->where('student_id', $student->id)->first();
-            if ($education_history) {
-                DB::table('education_history')->where('student_id', $student->id)->update(['student_id' => $student->id]);
-            } else {
+            if (!DB::table('education_history')->where('student_id', $student->id)->exists()) {
                 DB::table('education_history')->insert(['student_id' => $student->id]);
             }
             DB::table('users')->where('id', $student_id)->update([
@@ -540,7 +548,7 @@ class StudentController extends Controller
                     ...(isset($study_permit_documents) ? ['study_permit_documents' => $study_permit_documents] : []),
                     'has_visa' => $request->has_visa,
                     'visa_details' => $request->visa_details,
-                    'pref_subjects' => $request->subject_input,
+                    ...($request->has('subject_input') ? ['pref_subjects' => $request->subject_input] : []),
                 ]);
             return response()->json(['success' => 'Data inserted Successfully']);
         } elseif ($request->tab6) {
@@ -704,6 +712,7 @@ class StudentController extends Controller
         $scores = AdditionalQualification::where('student_id', $student_id)->where('type', 'GRE');
         $id = $request->route('id');
         $test_score = $id === null ? $scores->first() : $scores->whereKey($id)->firstOrFail();
+        $request->validate(['exam_document' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120']);
         app(StudentTestScores::class)->validateAdditional($request, 'result_receive', 'GRE', $student_id, $test_score?->id);
         if ($request->result_receive == 0) {
             $dataToUpdate = [
@@ -737,7 +746,7 @@ class StudentController extends Controller
             ];
             if ($request->hasFile('exam_document')) {
                 $file = $request->file('exam_document');
-                $filename = time() . '_' . $file->getClientOriginalName();
+                $filename = $file->hashName();
                 $exam_document = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 if ($test_score && $test_score->exam_document) {
@@ -764,6 +773,7 @@ class StudentController extends Controller
         $scores = AdditionalQualification::where('student_id', $student_id)->where('type', 'GMAT');
         $id = $request->route('id');
         $test_score = $id === null ? $scores->first() : $scores->whereKey($id)->firstOrFail();
+        $request->validate(['exam_document' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120']);
         app(StudentTestScores::class)->validateAdditional($request, 'gmat_result_receive', 'GMAT', $student_id, $test_score?->id);
         if ($request->gmat_result_receive == 0) {
             $dataToUpdate = [
@@ -797,7 +807,7 @@ class StudentController extends Controller
             ];
             if ($request->hasFile('exam_document')) {
                 $file = $request->file('exam_document');
-                $filename = time() . '_' . $file->getClientOriginalName();
+                $filename = $file->hashName();
                 $exam_document = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 if ($test_score && $test_score->exam_document) {
@@ -845,20 +855,25 @@ class StudentController extends Controller
     }
     public function update_test_score(Request $request)
     {
+        $student = Student::where('user_id', Auth::id())->firstOrFail();
+        $scores = DB::table('test_scores')->where('student_id', $student->id);
         if ($request->update_test_score) {
-            $scoreQuery = $this->ownedStudentRows('test_scores')->where('id', $request->test_score_id);
+            $scoreQuery = $scores->where('id', $request->test_score_id);
             $test_score = $scoreQuery->first();
             abort_if($test_score === null, 404);
         } elseif ($request->route('id') !== null) {
-            $this->ownedStudentRow('test_scores', $request->route('id'));
+            abort_unless($scores->where('id', $request->route('id'))->exists(), 404);
         }
 
-        $studentId = $this->currentStudentId();
-        app(StudentTestScores::class)->validateEnglish($request, $studentId, $test_score ?? null);
+        $request->validate([
+            'exam_document' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+            'exam_document_edit' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+        ]);
+        app(StudentTestScores::class)->validateEnglish($request, $student->id, $test_score ?? null);
         if ($request->update_test_score) {
             if ($request->hasFile('exam_document_edit')) {
                 $file = $request->file('exam_document_edit');
-                $filename = time() . '_' . $file->getClientOriginalName();
+                $filename = $file->hashName();
                 $exam_document_edit = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 if ($test_score && $test_score->exam_document) {
@@ -887,7 +902,6 @@ class StudentController extends Controller
             ]);
             return response()->json(['status' => true, 'success' => 'Data Updated Successfully']);
         }
-        $student = Student::where('user_id', auth()->user()->id)->first();
         $student->update([
             'eng_prof_level_result' => $request->eng_prof_level_result,
             'ielts_waiver' => $request->ielts_waiver
@@ -896,7 +910,7 @@ class StudentController extends Controller
         $examDocument = null;
         if ($request->hasFile('exam_document')) {
             $file = $request->file('exam_document');
-            $filename = time().'_'.$file->getClientOriginalName();
+            $filename = $file->hashName();
             $file->move(public_path('imagesapi'), $filename);
             $examDocument = 'imagesapi/'.$filename;
         }

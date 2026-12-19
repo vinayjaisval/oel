@@ -53,7 +53,16 @@
                     <p>{{ $current ? 'Your counsellor will contact you about '.$current.'.' : 'Your OEL 360 journey is complete.' }}</p>
                 </section>
                 <section class="card sec">
-                    <div class="hd"><b>Payments</b></div>
+                    <div class="hd">
+                        <b>Payments</b>
+                        @if ($ledger->isNotEmpty())
+                            @if ($ledger->contains('paid', false))
+                                <span class="pill p-warn">Due</span>
+                            @else
+                                <span class="pill p-ok">Paid</span>
+                            @endif
+                        @endif
+                    </div>
                     @forelse ($ledger as $line)
                         <div class="kv2">
                             <span>{{ $line['service'] }}</span>

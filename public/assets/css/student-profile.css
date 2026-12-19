@@ -92,7 +92,7 @@
     .sec{padding:16px;display:flex;flex-direction:column;gap:6px}
     .sec .hd{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px}.sec .hd b{font-size:16px;color:var(--navy)}
     .kv2{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}.kv2:last-child{border:0}
-    .kv2 span:first-child{color:var(--muted);flex:none;width:130px}.kv2 span:last-child{text-align:right;overflow-wrap:anywhere}
+    .kv2 > span:first-child{color:var(--muted);flex:none;width:130px}.kv2 > span:last-child{text-align:right;overflow-wrap:anywhere}
     .miss{color:var(--warn);font-weight:600}
     .hero{padding:20px;display:flex;flex-wrap:wrap;gap:16px;align-items:center}
     .hero h2{margin:0;font-size:20px;color:var(--navy)}.hero .sub{font-size:14px;color:var(--muted)}
@@ -126,6 +126,10 @@
     .journey-title { flex: 1 1 300px; overflow-wrap: anywhere; }
     .journey-list { list-style: none; margin: 0; padding: 0; }
     .journey .tl + .tl { padding-top: 0; }
+    .hero + .journey, .hero + .note, .hero + .note + .journey { margin-top: 16px; }
+    .profile-editor .documentForm { align-self: flex-end; }
+    .profile-editor [data-education-card]:has(.ttl .p-ok) { border: 1px solid var(--ok); }
+    .profile-editor .panel .ttl { gap: 8px; flex-wrap: wrap; }
     .journey .sec p { margin: 0; font-size: 14px; }
     .counsellor-actions { display: flex; gap: 8px; flex-wrap: wrap; }
     .card:has(> .ph), .card.ph, .ov > .sec, .apps > .app-c,
@@ -143,7 +147,36 @@
     .kv2 img { display: block; width: min(150px, 100%); height: auto; }
     .profile-editor { display: flex; flex-direction: column; gap: 16px; }
     .profile-editor > .tab-content { padding: 0; margin: 0; }
-    .profile-editor .steps { flex-wrap: nowrap; }
+    .profile-editor #myTab.steps { flex-wrap: nowrap !important; overflow-x: auto; overscroll-behavior-inline: contain; }
+    .profile-editor .steps button { scroll-margin-inline: 14px; }
+    #step3 .row { margin-inline: 0; gap: 14px; }
+    #step3 .row > div { padding-inline: 0; margin-top: 0 !important; }
+    #step3 .row > .col-6 { flex: 1 1 240px; }
+    .profile-editor .panel .form-floating { display: flex; flex-direction: column; gap: 5px; }
+    .profile-editor .panel .form-floating > label {
+        position: static; order: -1; transform: none; padding: 0; margin: 0; height: auto;
+        opacity: 1; color: var(--ink); font-size: 13px; font-weight: 600;
+    }
+    .profile-editor .panel .form-floating > .form-control {
+        height: auto; padding: 9px 12px; color: var(--ink); background-color: var(--card); border: 1px solid var(--line2);
+    }
+    .profile-editor .panel .form-floating > .form-control:focus { border-color: var(--navy); }
+    .profile-editor .panel .offcanvas-body { padding: 0; overflow: visible; }
+    .profile-editor .panel .row { margin-inline: 0; --bs-gutter-x: 0; }
+    .profile-editor .panel .row > .col-6 { padding-inline-end: 8px; }
+    .profile-editor .panel .form-floating > label.form-label { inset: auto; transform: none !important; padding: 0 !important; background: transparent; }
+    .profile-editor .panel .form-floating > label::after { display: none; }
+    .profile-editor .panel .form-floating > input[type=file] { padding: 8px 10px; font-size: 13px; }
+    .profile-editor .panel .sidebar-headerset { padding: 0 0 12px; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+    .profile-editor .panel .sidebar-headerset h5 { margin: 0; font-size: 16px; color: var(--navy); }
+    .profile-editor .panel .btn-info { box-shadow: none; }
+    .profile-editor [data-education-card] .fnav .btn { flex: 1 0 auto; }
+    .profile-editor .panel input[type=file] { max-width: 100%; }
+    .profile-editor .tab-pane .seg { gap: 8px; }
+    .profile-editor .tab-pane .seg label { margin: 0; }
+    .profile-editor .tab-pane .seg input { flex-shrink: 0; }
+    .profile-editor .tab-pane .seg label:has(:focus-visible) { outline: 2px solid var(--navy); }
+    .profile-editor [data-education-editor] .fnav { gap: 10px; }
     .profile-editor .fh h2 { font-weight: 700; }
     .profile-editor legend.lb { float: none; width: auto; }
     .profile-editor > .tab-content > .tab-pane.active {
@@ -221,5 +254,22 @@
     }
     [data-education-editor] .fnav .r .btn {
         flex: 1 0 auto;
+    }
+}
+
+.oel-student {
+    .profile-editor .personal-fields { grid-template-columns: repeat(auto-fit, minmax(min(100%, 216px), 1fr)); }
+    .profile-editor .personal-fields > div { width: 100%; margin-top: 0 !important; }
+    .profile-editor .fh { flex-wrap: wrap; gap: 10px; }
+    .profile-editor form :is(input, select, textarea) { scroll-margin-block: 88px; }
+    .profile-editor .panel .form-control { min-height: 44px; border-radius: 10px; }
+    .profile-editor .panel .sidebar-headerset { box-shadow: none !important; }
+    .profile-editor button[aria-busy="true"]::after { content: '…'; }
+    .ov summary { color: var(--navy); font-size: 14px; font-weight: 600; cursor: pointer; padding-block: 6px; }
+    .ov details + details { border-top: 1px dashed var(--line); }
+    .card.ph + .note, .note + .ov { margin-top: 16px; }
+    @media (max-width: 860px) {
+        .profile-editor :is(.inp, .form-control) { font-size: 16px; }
+        .profile-editor .fnav { flex-wrap: wrap; gap: 8px; }
     }
 }

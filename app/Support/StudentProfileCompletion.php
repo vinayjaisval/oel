@@ -27,6 +27,7 @@ final class StudentProfileCompletion
         );
 
         $missingCertificates = [];
+        $schoolStatus = [];
         $educationComplete = $path !== [];
         foreach ($path as $level) {
             $school = $schoolByLevel[$level];
@@ -38,7 +39,8 @@ final class StudentProfileCompletion
             if (!in_array($level, ['10', '12'], true)) {
                 $fields[] = 'degree_awarded';
             }
-            $educationComplete = $educationComplete && $hasCertificate && $this->filled($school, $fields);
+            $schoolStatus[$level] = $hasCertificate && $this->filled($school, $fields);
+            $educationComplete = $educationComplete && $schoolStatus[$level];
         }
 
         $requiredDocuments = [];
@@ -48,7 +50,8 @@ final class StudentProfileCompletion
                 || $types->intersect([$key, ...$aliases])->isNotEmpty();
         }
         $steps = [
-            'Personal' => $this->filled($student, ['first_name', 'last_name', 'email', 'gender', 'dob', 'country_id', 'city', 'zip'])
+            'Personal' => $this->filled($student, ['first_name', 'last_name', 'email', 'gender', 'dob', 'country_id', 'city'])
+                && ((int) $student->country_id !== 101 || filled($student->zip ?? null))
                 && (($student->passport_status ?? null) !== 'I have' || filled($student->passport_number ?? null)),
             'Education' => $educationComplete,
             'Work experience' => in_array((string) ($student->work_experience ?? ''), ['0', '1'], true)
@@ -62,6 +65,7 @@ final class StudentProfileCompletion
 
         return [
             'steps' => $steps,
+            'schools' => $schoolStatus,
             'percent' => (int) round(count(array_filter($steps)) / count($steps) * 100),
             'missingCertificates' => $missingCertificates,
             'requiredDocuments' => $requiredDocuments,

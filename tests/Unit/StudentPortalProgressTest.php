@@ -28,6 +28,7 @@ final class StudentPortalProgressTest extends TestCase
         $this->assertSame(100, $service->calculate($student, $history, $schools, $documents, true, $cards)['percent']);
         $partial = $service->calculate($student, $history, $schools, $documents->slice(0, -1), true, $cards);
         $this->assertSame(['Class 12'], $partial['missingCertificates']);
+        $this->assertSame([10 => true, 12 => false], $partial['schools']);
         $this->assertFalse($partial['steps']['Education']);
         $this->assertFalse($partial['steps']['Documents']);
         $this->assertSame(67, $partial['percent']);

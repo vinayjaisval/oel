@@ -32,38 +32,14 @@
                 @include('admin.student.profile-status', ['complete' => $completion['steps']['Personal']])
                 <a class="btn sm" href="{{ route('student-edit', ['step' => 1]) }}" data-student-tab="student-edit">Edit</a>
             </div>
-            <div class="kv2"><span>ID</span><span>@if (filled($about_student->id ?? null)){{ $about_student->id }}@else<span class="miss">Missing</span>@endif</span></div>
-            <div class="kv2"><span>Name</span><span>
-                    {{$about_student->first_name ?? null }} {{$about_student->middle_name ?? null }}  {{$about_student->last_name ?? null }}
-                </span></div>
+
             <div class="kv2"><span>Email</span><span>@if (filled($about_student->email ?? null)){{ $about_student->email }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Phone Number</span><span>@if (filled($about_student->phone_number ?? null)){{ $about_student->phone_number }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Gender</span><span>@if (filled($about_student->gender ?? null)){{ $about_student->gender }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Marital status</span><span>@if (filled($about_student->maritial_status ?? null)){{ $about_student->maritial_status }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Passport No</span><span>@if (filled($about_student->passport_number ?? null)){{ $about_student->passport_number }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Passport documents</span><span>
-                    @if (!empty($about_student->passport_document))
-                    @if (basename($about_student->passport_document) != "")
-                    @php
-                    $fileExtension = pathinfo($about_student->passport_document, PATHINFO_EXTENSION);
-                    @endphp
-
-                    @if (in_array(strtolower($fileExtension), ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'svg']))
-                    <!-- Show image -->
-                    <img src="{{ asset($about_student->passport_document) }}">
-                    @elseif (strtolower($fileExtension) == 'pdf')
-                    <!-- Show PDF -->
-                    <a href="{{ asset($about_student->passport_document) }}" target="_blank">View PDF</a>
-                    @else
-                    <!-- If the file type is neither image nor PDF -->
-                    <p>Unsupported file type</p>
-                    @endif
-                    @else
-                    <p>No Document Found</p>
-                    @endif
-                    @else
-                    <p>No Document Found</p>
-                    @endif
+                @include('admin.student.profile-file', ['path' => $about_student->passport_document ?? null])
                 </span></div>
             <div class="kv2"><span>DOB</span><span>@if (filled($about_student->dob ?? null)){{ $about_student->dob }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>First Language</span><span>@if (filled($about_student->first_language ?? null)){{ $about_student->first_language }}@else<span class="miss">Missing</span>@endif</span></div>
@@ -86,13 +62,15 @@
                 @include('admin.student.profile-status', ['complete' => $completion['steps']['Education']])
                 <a class="btn sm" href="{{ route('student-edit', ['step' => 2]) }}" data-student-tab="student-edit">Edit</a>
             </div>
+            <details><summary>Education details</summary>
             <div class="kv2"><span>Country</span><span>@if (filled($education_history->country->name ?? null)){{ $education_history->country->name }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Education Level</span><span>@if (filled($education_history->educationLevel->name ?? null)){{ $education_history->educationLevel->name }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Grading Scheme</span><span>@if (filled($education_history->gradingScheme->name ?? null)){{ $education_history->gradingScheme->name }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Grading Average</span><span>@if (filled($education_history->grading_average ?? null)){{ $education_history->grading_average }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Graduated from most recent school</span><span>@if (filled($education_history->graduated_recently ?? null)){{ $education_history->graduated_recently }}@else<span class="miss">Missing</span>@endif</span></div>
+            </details>
             @foreach ($attended_school as $item)
-            <h3>{{ $item->document->name ?? $item->educationLevel->name ?? "Other school" }}</h3>
+                <details><summary>{{ $item->document->name ?? $item->educationLevel->name ?? "Other school" }} · {{ $item->name }}</summary>
             <div class="kv2"><span>Institution Name</span><span>@if (filled($item->name ?? null)){{ $item->name }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Primary Language of Instruction</span><span>@if (filled($item->primary_language ?? null)){{ $item->primary_language }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Attended Institution From</span><span>@if (filled($item->attended_from ?? null)){{ $item->attended_from }}@else<span class="miss">Missing</span>@endif</span></div>
@@ -107,6 +85,7 @@
             <div class="kv2"><span>Grading Scheme</span><span>@if (filled($item->grading_scheme_id ?? null)){{ $item->grading_scheme_id }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Max Score</span><span>@if (filled($item->max_score ?? null)){{ $item->max_score }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Grading score</span><span>@if (filled($item->grading_average ?? null)){{ $item->grading_average }}@else<span class="miss">Missing</span>@endif</span></div>
+                </details>
             @endforeach
         </section>
         <section class="card sec">
@@ -131,26 +110,21 @@
                 <a class="btn sm" href="{{ route('student-edit', ['step' => 3]) }}" data-student-tab="student-edit">Edit</a>
             </div>
             @forelse ($test_score as $item)
-            <h3>{{ $item->type ?? "Test" }}</h3>
+                <details><summary>{{ $item->type ?? "Test" }} · {{ $item->total_score ?? $item->exam_date ?? $item->date_of_exam ?? "Result awaited" }}</summary>
             <div class="kv2"><span>Date of Exam</span><span>@if (filled($item->exam_date ?? null)){{ $item->exam_date }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Listening</span><span>@if (filled($item->listening_score ?? null)){{ $item->listening_score }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Writing</span><span>@if (filled($item->writing_score ?? null)){{ $item->writing_score }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Reading</span><span>@if (filled($item->reading_score ?? null)){{ $item->reading_score }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Speaking</span><span>@if (filled($item->speaking_score ?? null)){{ $item->speaking_score }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Exam Document</span><span>
-                    @if ($item->exam_document)
-                    <a href="{{ asset($item->exam_document) }}" target="_blank">
-                    <iframe src="{{ asset($item->exam_document) }}" frameborder="0"></iframe>
-                    </a>
-                    @else
-                    No Document Found
-                    @endif
+                @include('admin.student.profile-file', ['path' => $item->exam_document ?? null])
                 </span></div>
+                </details>
             @empty
                 @if ($additional_qualification->isEmpty())<div class="empty">No test scores yet.</div>@endif
             @endforelse
             @foreach ($additional_qualification as $item)
-            <h3>{{ $item->type }}</h3>
+                <details><summary>{{ $item->type ?? "Test" }} · {{ $item->total_score ?? $item->exam_date ?? $item->date_of_exam ?? "Result awaited" }}</summary>
             <div class="kv2"><span>Date of Exam</span><span>@if (filled($item->date_of_exam ?? null)){{ $item->date_of_exam }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Verbal</span><span>
                     Score: {{$item->verbal_score }}<br>Rank: {{$item->verbal_rank}}
@@ -159,20 +133,15 @@
                     Score: {{$item->quantitative_score}}<br>Rank: {{$item->quantitative_rank}}
                 </span></div>
             <div class="kv2"><span>Writing</span><span>
-                    Score: {{$item->writing_score}}<br>Rank: {{$item->writing_score}}
+                    Score: {{$item->writing_score}}<br>Rank: {{$item->writing_rank}}
                 </span></div>
             <div class="kv2"><span>Total</span><span>
                     Score: {{$item->total_score}}<br>Rank: {{$item->total_rank}}
                 </span></div>
             <div class="kv2"><span>Exam Document</span><span>
-                    @if ($item->exam_document)
-                    <a href="{{ asset($item->exam_document) }}" target="_blank">
-                    <img src="{{ asset($item->exam_document) }}" alt="Exam Document" width="100" height="100">
-                    </a>
-                    @else
-                    No Document Found
-                    @endif
+                @include('admin.student.profile-file', ['path' => $item->exam_document ?? null])
                 </span></div>
+                </details>
             @endforeach
         </section>
         <section class="card sec">
@@ -181,28 +150,16 @@
                 @include('admin.student.profile-status', ['complete' => $completion['steps']['Background']])
                 <a class="btn sm" href="{{ route('student-edit', ['step' => 5]) }}" data-student-tab="student-edit">Edit</a>
             </div>
-            <div class="kv2"><span>Refused a visa from Canada, the USA, the United Kingdom, New Zealand or Australia</span><span>@if (filled($about_student->ever_refused_visa ?? null)){{ $about_student->ever_refused_visa }}@else<span class="miss">Missing</span>@endif</span></div>
+            <div class="kv2"><span>Visa refused before</span><span>@if (filled($about_student->ever_refused_visa ?? null)){{ $about_student->ever_refused_visa }}@else<span class="miss">Missing</span>@endif</span></div>
             <div class="kv2"><span>Visa Documents</span><span>
-                    @if (!empty($about_student->visa_documents))
-                    @if (basename($about_student->visa_documents) != "")
-                    <img src="{{ asset($about_student->visa_documents) }}">
-                    @endif
-                    @else
-                    No Document Found
-                    @endif
+                @include('admin.student.profile-file', ['path' => $about_student->visa_documents ?? null])
                 </span></div>
             <div class="kv2"><span>Visa Details</span><span>@if (filled($about_student->visa_details ?? null)){{ $about_student->visa_details }}@else<span class="miss">Missing</span>@endif</span></div>
-            <div class="kv2"><span>Do you have a valid Study Permit / Visa?</span><span>@if (filled($about_student->has_visa ?? null)){{ $about_student->has_visa }}@else<span class="miss">Missing</span>@endif</span></div>
-            <div class="kv2"><span>Visa Documents</span><span>
-                    @if (!empty($about_student->study_permit_documents))
-                    @if (basename($about_student->study_permit_documents) != "")
-                    <img src="{{ asset($about_student->study_permit_documents) }}">
-                    @endif
-                    @else
-                    No Document Found
-                    @endif
+            <div class="kv2"><span>Valid study permit or visa</span><span>@if (filled($about_student->has_visa ?? null)){{ in_array((string) $about_student->has_visa, ['1', 'Yes'], true) ? 'Yes' : 'No' }}@else<span class="miss">Missing</span>@endif</span></div>
+            <div class="kv2"><span>Study permit document</span><span>
+                @include('admin.student.profile-file', ['path' => $about_student->study_permit_documents ?? null])
                 </span></div>
-            <div class="kv2"><span>Visa Details</span><span>@if (filled($about_student->study_permit ?? null)){{ $about_student->study_permit }}@else<span class="miss">Missing</span>@endif</span></div>
+            <div class="kv2"><span>Study permit details</span><span>@if (filled($about_student->study_permit ?? null)){{ $about_student->study_permit }}@else<span class="miss">Missing</span>@endif</span></div>
         </section>
         <section class="card sec">
             <div class="hd">

@@ -30,7 +30,7 @@
         <div class="note n-bad" role="alert" data-education-error hidden></div>
         <div class="fld">
             <label class="req" for="education-highest">Highest education you have completed (or are completing)</label>
-            <select class="inp" id="education-highest" name="program_sub_level[]">
+            <select class="inp" required id="education-highest" name="program_sub_level[]">
                 <option value="">Select</option>
                 @foreach (collect($paths)->map(fn ($path, $id) => [$id, $path])->groupBy(fn ($option) => $option[1][1]) as $group => $options)
                     <optgroup label="{{ $group }}">
@@ -42,6 +42,7 @@
                     </optgroup>
                 @endforeach
             </select>
+            <div class="hint">We’ll ask for each level up to this one.</div>
         </div>
         @if(!$selected && ($education_history->education_level_id ?? null))
             <div class="note n-info">Choose your highest education. Your existing school records are below.</div>
@@ -57,6 +58,7 @@
         <label class="chk" data-path-option="also_class12" hidden>
             <input type="checkbox" name="also_class12" value="1" @checked($alsoClass12)> I did Class 12 too
         </label>
+        <div class="note n-info" data-education-path hidden></div>
         <div class="items" data-education-cards>
         @foreach($educationCards as $key => [$title, $canonical, $aliases])
             @php
@@ -65,7 +67,10 @@
                 $prefix = "schools[{$key}]";
             @endphp
             <section class="panel" data-education-card="{{ $key }}" data-card-title="{{ $title }}" data-certificate-types="{{ json_encode($aliases) }}" @if(!in_array((string) $key, $activeCards, true)) hidden @endif>
-                <h3>{{ $title }}</h3>
+                <div class="ttl">
+                    <b><span data-level-number></span>{{ $title }}</b>
+                    @include('admin.student.profile-status', ['complete' => $completion['schools'][$key] ?? false])
+                </div>
                 <div class="g">
                     @foreach ([
                         'name' => [in_array((string) $key, ['10', '12'], true) ? 'School name' : 'College / university name', 'text'],
@@ -80,13 +85,13 @@
                         @continue($field === 'degree_awarded' && in_array((string) $key, ['10', '12'], true))
                         <div class="fld">
                             <label for="school-{{ $key }}-{{ $field }}" @class(['req' => $field !== 'city'])>{{ $label }}</label>
-                            <input class="inp" type="{{ $type }}" @if($type === 'number') step="any" @endif id="school-{{ $key }}-{{ $field }}" name="{{ $prefix }}[{{ $field }}]" value="{{ $record->$field ?? '' }}">
+                            <input class="inp" type="{{ $type }}" @if($type === 'number') step="any" @endif @required($field !== 'city') id="school-{{ $key }}-{{ $field }}" name="{{ $prefix }}[{{ $field }}]" value="{{ $record->$field ?? '' }}">
                             <div class="err" data-field-error="schools.{{ $key }}.{{ $field }}"></div>
                         </div>
                     @endforeach
                     <div class="fld">
                         <label class="req" for="scheme-{{ $key }}">Grading scheme</label>
-                        <select class="inp" name="{{ $prefix }}[grading_scheme_id]" id="scheme-{{ $key }}">
+                        <select class="inp" required name="{{ $prefix }}[grading_scheme_id]" id="scheme-{{ $key }}">
                             <option value="">Select</option>
                             @foreach($gradingSchemes as $scheme)
                                 <option value="{{ $scheme->id }}" @selected(($record->grading_scheme_id ?? null) == $scheme->id)>{{ $scheme->name }}</option>

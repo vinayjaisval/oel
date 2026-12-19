@@ -185,6 +185,16 @@ class StudentPortalHardeningTest extends TestCase
             ->assertSee('id="step3-tab"', false)
             ->assertSee('id="step5-tab"', false)
             ->assertSee('id="lead-document"', false);
+        $this->getJson('/student/edit-profile?progress=1')
+            ->assertOk()
+            ->assertJsonPath('percent', 0)
+            ->assertJsonPath('steps.Documents', false);
+        DB::table('test_scores')->insert(['student_id' => 7]);
+        $this->getJson('/student/edit-profile?progress=1')->assertJsonPath('percent', 0);
+        DB::table('test_scores')->insert(['student_id' => 51]);
+        $this->getJson('/student/edit-profile?progress=1')
+            ->assertJsonPath('steps.Test scores', true)
+            ->assertJsonPath('percent', 17);
     }
 
     public function test_applied_programs_include_only_the_students_application_links(): void
