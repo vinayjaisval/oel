@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Support\Str;
 use Mockery\Matcher\Subset;
 
 class StudentByAgent extends Model
@@ -13,6 +14,24 @@ class StudentByAgent extends Model
     //     'sms_count','intake','intake_year'
     // ];
     protected $guarded = [];
+
+    protected static function booted(): void
+    {
+        static::saving(function (self $lead) {
+            if (!$lead->exists || $lead->isDirty('assigned_to')) {
+                $lead->forceFill(self::assignmentNotificationStamp());
+            }
+        });
+    }
+
+    public static function assignmentNotificationStamp(): array
+    {
+        return [
+            'notification_assignment_version' => (string) Str::uuid(),
+            'notification_assignment_at' => now(),
+        ];
+    }
+
     public function lead_status_data()
     {
         return $this->belongsTo(MasterLeadStatus::class, 'lead_status');
@@ -62,5 +81,42 @@ class StudentByAgent extends Model
 {
     return $this->hasOne(LeadStatusQuality::class, 'student_id', 'id');
 }
+
+    /**
+     * Single source of truth for "which leads can $user see", replacing the three
+     * near-duplicate role branches previously in LeadsManageCotroller::leadsDashboard(),
+     * filterLeads(), and fetch_leads(). Matches filterLeads()'s definition, which is the
+     * most complete of the three (see Step-1 report: the old leadsDashboard() total for
+     * Digital Marketing omitted the facebook/UK-landing source leads that filterLeads()
+     * and the list page always included).
+     */
+    public function scopeVisibleTo($query, User $user)
+    {
+        if ($user->hasRole('Administrator')) {
+            return $query;
+        }
+
+        if ($user->hasRole('agent')) {
+            $subAgentIds = \Illuminate\Support\Facades\DB::table('users')
+                ->where('added_by', $user->id)
+                ->pluck('id')
+                ->push($user->id);
+
+            return $query->whereIn('student_by_agent.assigned_to', $subAgentIds);
+        }
+
+        if ($user->hasRole('Digital Marketing')) {
+            return $query->where(function ($q) use ($user) {
+                $q->where('student_by_agent.user_id', $user->id)
+                    ->orWhere('student_by_agent.assigned_to', $user->id)
+                    ->orWhereIn('student_by_agent.source', ['facebook-leads', 'UK Landing Page - Google Ads']);
+            });
+        }
+
+        // sub_agent, visa, Application Punching
+        return $query->where(function ($q) use ($user) {
+            $q->where('student_by_agent.assigned_to', $user->id)->orWhere('student_by_agent.user_id', $user->id);
+        });
+    }
 }
 

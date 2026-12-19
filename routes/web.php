@@ -157,10 +157,11 @@ Route::get('check-eligibility', [FrontendController::class, 'check_eligibility']
     Route::get('payment/failure-page', [LeadsManageCotroller::class, 'paymentfailure'])->name('razorpay.payment.failure.page');
 
     // Other
-    Route::post('send-payment-link', [StudentController::class, 'payment_link'])->middleware(['auth', RequireStaff::class])->name('send-payment-link');
-    Route::get('payment_link_details', [StudentController::class, 'payment_link_details'])->middleware(['auth', RequireStaff::class])->name('fetch-student-payment');
-    Route::get('delete-payment-link', [StudentController::class, 'delete_payment_link'])->middleware(['auth', RequireStaff::class])->name('delete-payment-link');
-    Route::get('/get-program', [StudentController::class, 'get_program'])->middleware(['auth', RequireStaff::class])->name('get-program');
+    Route::post('send-payment-link', [StudentController::class, 'payment_link'])->name('send-payment-link');
+    Route::get('payment_link_details', [StudentController::class, 'payment_link_details'])->name('fetch-student-payment');
+    Route::get('delete-payment-link', [StudentController::class, 'delete_payment_link'])->name('delete-payment-link');
+    Route::post('mark-payment-paid', [StudentController::class, 'markPaymentPaid'])->name('mark-payment-paid');
+    Route::get('/get-program', [StudentController::class, 'get_program'])->name('get-program');
 
     // student mobile number verfication
     Route::post('/send-otp', [FrontendController::class, 'send_otp'])->name('send-otp');
@@ -170,6 +171,12 @@ Route::get('check-eligibility', [FrontendController::class, 'check_eligibility']
     Route::get('pay-amount/{student_id?}/{program_id?}/{amount?}/{intake_month?}/{intake_year?}', [FrontendController::class, 'pay_amount'])->name('pay-amount');
 
     Route::middleware('auth')->group(function () {
+        Route::prefix('admin/notifications')->name('notification-center.')->controller(\App\Http\Controllers\NotificationCenterController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('/feed', 'feed')->name('feed');
+            Route::post('/read-all', 'readAll')->name('read-all');
+            Route::post('/{kind}/{source}/{version}/open', 'open')->whereNumber('source')->name('open');
+        });
         // Route::get('/', [DashboardController::class, 'index']);
         Route::get('/dashboard', [DashboardController::class, 'index'])->name('dashboard');
         Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
@@ -204,8 +211,10 @@ Route::get('check-eligibility', [FrontendController::class, 'check_eligibility']
             Route::get('assigned-leads-filter', [LeadsManageCotroller::class, 'assigned_leads'])->name('assigned-leads-filter');
             Route::get('missed-leads', [LeadsManageCotroller::class, 'missed_leads_data'])->name('missed-leads');
 
-            Route::get('pending-lead', [LeadsManageCotroller::class, 'pending_leads'])->name('pending-leads');
-            Route::get('pending-leads-filter', [LeadsManageCotroller::class, 'pending_leads'])->name('pending-leads-filter');
+            // Pending is now a chip on the list (assigned_to IS NULL — same definition
+            // pending_leads() always used); these old URLs redirect there permanently.
+            Route::get('pending-lead', fn () => redirect()->route('leads-filter', ['chip' => 'pending'], 301))->name('pending-leads');
+            Route::get('pending-leads-filter', fn () => redirect()->route('leads-filter', ['chip' => 'pending'], 301))->name('pending-leads-filter');
             Route::get('/total-applied-program', [ProgramController::class, 'total_applied_program'])->name('total-applied-program');
 
             Route::any('excel-sheet-export', [LeadsManageCotroller::class, 'lead_list_export'])->name('lead_list_export');
@@ -221,7 +230,7 @@ Route::get('check-eligibility', [FrontendController::class, 'check_eligibility']
             Route::get('create_student_profile/{id}', [LeadsManageCotroller::class, 'create_student_profile'])->name('create-student-profile');
             Route::get('oel-360/', [LeadsManageCotroller::class, 'oel_360'])->name('oel_360');
             Route::get('lead-details', [LeadsManageCotroller::class, 'lead_details'])->name('lead-details');
-            Route::get('apply-360/{id?}', [LeadsManageCotroller::class, 'aply_360'])->name('apply-360');
+            Route::get('apply-360/{id?}', [LeadsManageCotroller::class, 'openWorkspaceJourney'])->name('apply-360');
             Route::get('/getCourses', [LeadsManageCotroller::class, 'getCourses'])->name('getCourses');
 
             Route::get('fetch-visa-sub-document/{visa_document_id?}', [LeadsManageCotroller::class, 'fetch_visa_sub_document'])->name('fetch-visa-sub-document');
@@ -234,6 +243,7 @@ Route::get('check-eligibility', [FrontendController::class, 'check_eligibility']
             Route::post('excel-sheet-uplod-lead', [LeadsManageCotroller::class, 'excel_sheet_leads'])->name('excel-sheet-leads');
             Route::Post('add-user-follow-up', [LeadsManageCotroller::class, 'add_user_follow_up'])->name('add-user-follow-up');
             Route::post('resend-payment-link', [LeadsManageCotroller::class, 'resendPaymentLink'])->name('resend-payment-link');
+            Route::post('mark-payment-paid', [LeadsManageCotroller::class, 'markPaymentLinkPaid'])->name('lead-mark-payment-paid');
             Route::post('update-follow-up', [LeadsManageCotroller::class, 'updateFollowUp'])->name('update-follow-up');
             Route::get('fetch-follow-up-date', [LeadsManageCotroller::class, 'follow_up_list'])->name('follow-up-list');
             Route::post("update-user-status", [UserController::class, 'updateUserStatus'])->name('statusUpdateUser');
@@ -241,6 +251,8 @@ Route::get('check-eligibility', [FrontendController::class, 'check_eligibility']
             Route::get("relocate-frenchise", [LeadsManageCotroller::class, 'relocated_frenchise'])->name('relocated-frenchise');
             Route::post('assign-leads', [LeadsManageCotroller::class, 'allocate_franchise'])->name('assign-leads');
             // Route::post('assign-leads',[LeadsManageCotroller::class,'allocate_franchise']);
+            Route::get('students/{id}/case', [StudentController::class, 'workspaceCaseFragment'])->whereNumber('id')->name('workspace-case-fragment');
+            Route::get('students/workspace-list', [StudentController::class, 'workspaceListFragment'])->name('workspace-list-fragment');
             Route::get("student-list", [StudentController::class, 'student_list'])->name('student-list');
             // Route::get('cehckout/{say}',[LeadsManageCotroller::class,'with_parameter'])->name('parameter');
             Route::get('get-visa-document', [LeadsManageCotroller::class, 'get_visa_document'])->name('get-visa-document');

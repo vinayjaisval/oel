@@ -21,8 +21,13 @@
     <link rel="stylesheet" href="{{ asset('assets/plugins/morris/morris.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/css/style.css') }}">
     <link rel="stylesheet" href="{{ asset('assets/css/custom.css') }}">
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap">
+    <link rel="stylesheet" href="{{ asset('assets/css/crm-theme.css') }}?v={{ filemtime(public_path('assets/css/crm-theme.css')) }}">
+    <link rel="stylesheet" href="{{ asset('assets/css/notification-center.css') }}?v={{ filemtime(public_path('assets/css/notification-center.css')) }}">
+    <script defer src="{{ asset('assets/js/notification-center.js') }}"></script>
 
     @yield('style')
+    @stack('admin-styles')
 </head>
 
 <body>
