@@ -696,6 +696,9 @@ class StudentController extends Controller
             ->where('student_documents.student_id', $student_id)
             ->get()
             ->each(function ($document) {
+                $path = StudentDocumentFile::path($document->image_url);
+                $document->size_bytes = $path ? filesize($path) : null;
+                $document->uploaded_at = $document->created_at ?? ($path ? date(DATE_ATOM, filemtime($path)) : null);
                 $document->view_url = StudentDocumentFile::publicUrl($document->image_url)
                     ? route('student-view-document', $document->id) : null;
             });
