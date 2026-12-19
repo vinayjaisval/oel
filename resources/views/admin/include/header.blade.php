@@ -140,17 +140,25 @@ $oldUniversities = University::whereDate('updated_at', '<', Carbon::now()->subMo
                                             </a>
                                         </div>
 
+                                        @if($staffSidebar ?? false)
+                                        <button type="button" class="sb-toggle" aria-controls="staff-menu" aria-label="Toggle menu">
+                                            <svg width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><use href="#i-menu"/></svg>
+                                        </button>
+                                        @else
                                         <a id="toggle_btn" href="javascript:void(0);">
                                             <span class="bar-icon"><span></span><span></span><span></span></span>
                                         </a>
+                                        @endif
 
                                         <div class="page-title-box">
                                             <h3>Overseas Education Lane</h3>
                                         </div>
 
+                                        @unless($staffSidebar ?? false)
                                         <a id="mobile_btn" class="mobile_btn" href="#sidebar">
                                             <i class="fa-solid fa-bars"></i>
                                         </a>
+                                        @endunless
 
                                         <ul class="nav user-menu">
 
