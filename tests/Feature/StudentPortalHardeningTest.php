@@ -48,6 +48,29 @@ class StudentPortalHardeningTest extends TestCase
         $user->id = 7;
         $user->admin_type = 'student';
         $this->actingAs($user);
+
+        // The shared admin header reads queues and roles only on full page renders.
+        view()->composer('admin.include.header', function () {
+            DB::statement('CREATE TABLE IF NOT EXISTS permissions (id INTEGER PRIMARY KEY, name TEXT, guard_name TEXT)');
+            DB::statement('CREATE TABLE IF NOT EXISTS agents (email TEXT)');
+            foreach (['universities', 'program', 'payments_link', 'student_by_agent'] as $table) {
+                DB::statement("CREATE TABLE IF NOT EXISTS $table (id INTEGER PRIMARY KEY)");
+                $columns = match ($table) {
+                    'payments_link' => ['user_id', 'due_date'],
+                    'student_by_agent' => ['assigned_to', 'lead_status', 'updated_at'],
+                    default => ['user_id', 'updated_at'],
+                };
+                foreach ($columns as $column) {
+                    if (!DB::getSchemaBuilder()->hasColumn($table, $column)) {
+                        DB::statement("ALTER TABLE $table ADD COLUMN $column TEXT");
+                    }
+                }
+            }
+            auth()->user()->setRelation('roles', collect([(object) ['name' => 'student']]));
+            \Illuminate\Support\Facades\Gate::before(fn ($user, $ability) => in_array($ability, [
+                'my_profile.view', 'my_profile.update', 'applied_program.view', 'oel_apply.view', 'dashboard.view',
+            ], true));
+        });
     }
 
     public function test_student_rows_are_scoped_to_their_profile(): void
@@ -320,6 +343,9 @@ class StudentPortalHardeningTest extends TestCase
 
         $this->get('/student/oel-360')
             ->assertOk()
+            ->assertSee('id="sidebar"', false)
+            ->assertSee('id="mobile_btn"', false)
+            ->assertDontSee('id="student-sidebar"', false)
             ->assertSee('data-student-shell', false)
             ->assertSee('student-profile.css?v=', false)
             ->assertSee('aria-current="page"', false)
