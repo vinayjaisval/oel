@@ -1,7 +1,5 @@
 (() => {
     const shell = document.querySelector('[data-student-shell]');
-    const menu = shell.querySelector('[data-student-menu]');
-    const backdrop = shell.querySelector('.student-backdrop');
     const title = shell.querySelector('[data-student-title]');
     const error = shell.querySelector('[data-student-error]');
     const externalScripts = new Map();
@@ -12,30 +10,19 @@
     let navigation;
     let retry;
 
-    function setMenu(open, restoreFocus = false) {
-        shell.classList.toggle('nav', open);
-        backdrop.hidden = !open;
-        menu.setAttribute('aria-expanded', String(open));
-        if (open) {
-            shell.querySelector('.side a').focus();
-        } else if (restoreFocus) {
-            menu.focus();
-        }
-    }
+    const routes = new Map(Array.from(shell.querySelectorAll('.ptabs a'), link =>
+        [link.pathname, link.dataset.studentTab]));
+    const menuLinks = Array.from(document.querySelectorAll('#sidebar a[href]'))
+        .filter(link => link.origin === location.origin && routes.has(link.pathname));
 
     function markPage() {
         const name = page.dataset.studentPage;
         title.textContent = page.dataset.studentPageTitle;
         document.title = title.textContent + ' | OEL Student';
-        shell.querySelectorAll('[data-student-tab]').forEach(link => {
-            const current = link.hasAttribute('data-profile-nav')
-                ? name === 'student-profile' || name === 'student-edit'
-                : link.dataset.studentTab === name;
-            if (current) {
-                link.setAttribute('aria-current', 'page');
-            } else {
-                link.removeAttribute('aria-current');
-            }
+        menuLinks.forEach(link => {
+            const active = routes.get(link.pathname) === name;
+            link.closest('li')?.classList.toggle('active', active);
+            link.classList.toggle('active', active);
         });
     }
 
@@ -116,7 +103,7 @@
             if (push) history.pushState(null, '', url);
             activeUrl = location.href;
             markPage();
-            setMenu(false);
+
             activatePage(nextPage);
             title.focus();
             window.scrollTo(0, 0);
@@ -131,12 +118,6 @@
         }
     }
 
-    menu.addEventListener('click', () => setMenu(menu.getAttribute('aria-expanded') !== 'true'));
-    backdrop.addEventListener('click', () => setMenu(false, true));
-    document.addEventListener('keydown', event => {
-        if (event.key === 'Escape' && !backdrop.hidden) setMenu(false, true);
-    });
-    matchMedia('(max-width: 860px)').addEventListener('change', () => setMenu(false));
     shell.querySelector('[data-student-retry]').addEventListener('click', () => retry?.());
     function markDirty(event) {
         const form = event.target.form;
@@ -159,17 +140,20 @@
             event.returnValue = '';
         }
     });
-    shell.addEventListener('click', event => {
-        const link = event.target.closest('a[data-student-tab]');
+    document.addEventListener('click', event => {
+        const link = event.target.closest('a');
+        if (!menuLinks.includes(link) && !link?.matches('.oel-student a[data-student-tab]')) return;
         if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey ||
             event.ctrlKey || event.shiftKey || event.altKey) return;
 
         event.preventDefault();
+        if (menuLinks.includes(link) && document.querySelector('.main-wrapper.slide-nav')) {
+            document.getElementById('mobile_btn')?.click();
+        }
         if (link.href === activeUrl && location.href === activeUrl) {
             navigation?.abort();
             error.hidden = true;
             page.removeAttribute('aria-busy');
-            setMenu(false, !backdrop.hidden);
         } else {
             if (dirtyForms.size && !window.confirm('Leave this page and discard unsaved changes?')) return;
             openPage(link.href, true);
@@ -188,6 +172,7 @@
             openPage(location.href, false);
         }
     });
+    markPage();
     const initialPage = page;
     prepareAssets(initialPage).then(() => {
         if (page === initialPage) activatePage(initialPage);

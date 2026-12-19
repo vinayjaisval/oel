@@ -1,5 +1,6 @@
 @extends('admin.student.portal')
-@section('main-content')
+@section('student-content')
+    <div class="toast" role="status" data-profile-toast></div>
     <div class="profile-editor">
                 @if (session('message'))
                     <div class="alert alert-success" role="alert">
@@ -1031,7 +1032,7 @@
         </div>
     </div>
 @endsection
-@section('scripts')
+@section('student-scripts')
 <script src="{{ asset('assets/js/student-education.js') }}?v={{ filemtime(public_path('assets/js/student-education.js')) }}"></script>
 <script>
     window.initStudentEducation(document.querySelector('[data-education-editor]'));
@@ -1169,10 +1170,10 @@
                     if (r.isConfirmed) {
                         $.get(`{{ url('student/delete-student-test-score') }}/${id}`)
                             .then(() => {
-                                Swal.fire('Deleted!', 'Test Score has been deleted.', 'success');
+                                showFeedback('Test Score has been deleted.');
                                 updateProgress();
                                 student_test_score();
-                            }).fail(() => Swal.fire('Could not remove the test', 'Please try again.', 'error'));
+                            }).fail(() => showFeedback('Could not remove the test. Please try again.', true));
                     }
                 });
             });
@@ -1270,13 +1271,23 @@
                     if (isConfirmed) {
                         setupCSRF();
                         $.get("{{ route('delete-student-document') }}", { id }, () => {
-                            Swal.fire('Deleted!', 'Document has been deleted.', 'success');
+                            showFeedback('Document has been deleted.');
                             updateProgress();
                             refreshDocuments();
-                        }).fail(() => Swal.fire('Could not delete', 'Please try again.', 'error'));
+                        }).fail(() => showFeedback('Could not delete. Please try again.', true));
                     }
                 });
             }
+            const toast = document.querySelector('[data-profile-toast]');
+            let toastTimer;
+            function showFeedback(message, failed = false) {
+                clearTimeout(toastTimer);
+                toast.textContent = message;
+                toast.classList.toggle('bad', failed);
+                toast.classList.add('on');
+                toastTimer = setTimeout(() => toast.classList.remove('on'), 3000);
+            }
+
             let documentRequest;
             function documents_list() {
                 if (documentRequest) return documentRequest;
@@ -1408,13 +1419,7 @@
                     processData: false
                 }).done(response => {
                     if (this.hasAttribute('data-save-only')) {
-                        Swal.fire({
-                            title: 'Saved',
-                            text: response.success,
-                            icon: 'success',
-                            timer: 2000,
-                            showConfirmButton: false
-                        });
+                        showFeedback(response.success || 'Saved');
                     }
                     spinner.classList.add('d-none');
                     $('.next').removeClass('disabled').prop('disabled', false);
@@ -1613,7 +1618,7 @@
                     documentForm.elements.doc_label.value = '';
                     documentForm.dispatchEvent(new Event('student-form-saved', { bubbles: true }));
                     refreshDocuments();
-                    Swal.fire('Saved', 'Document uploaded', 'success');
+                    showFeedback('Document uploaded');
                 }).fail(xhr => {
                     const errors = xhr.responseJSON?.errors || {};
                     documentErrors.textContent = xhr.status === 419

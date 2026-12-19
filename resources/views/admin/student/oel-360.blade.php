@@ -1,6 +1,6 @@
 @extends('admin.student.portal')
 
-@section('main-content')
+@section('student-content')
     @if (!$journey)
         <section class="card sec">
             <div class="empty">Your counsellor will start your OEL 360 journey after your application is confirmed.</div>

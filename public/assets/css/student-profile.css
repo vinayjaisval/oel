@@ -1,28 +1,15 @@
 .oel-student {
-    /* VOICE: friendly, step-by-step, never lose the student's work
-       IDEA: an application file being completed, section by section
-       PICTURE: the working portal itself: profile steps with a completion meter and a document checklist
-       COLOUR and TYPE: OEL navy, orange primary, green done, red errors; Inter
-       LAYOUT: sidebar + main; phones get a top bar, steps scroll sideways */
     &{color-scheme:light dark;
     --bg:light-dark(#F4F6FB,#0E1330);--card:light-dark(#FFF,#171D42);--ink:light-dark(#1A1F36,#E8EAF6);--muted:light-dark(#4A5170,#AEB4D6);
     --line:light-dark(#E3E7F0,#2A3160);--line2:light-dark(#C9CFE0,#3A427A);--navy:light-dark(#111A66,#8E9BFF);--navyBg:light-dark(#EEF0FB,#222A63);--onNavy:light-dark(#FFF,#0E1330);
-    --side:light-dark(#0F1530,#0A0E24);--cta:#C2410C;--ok:light-dark(#166534,#6EE7A0);--okBg:light-dark(#ECFDF3,#123526);--warn:light-dark(#92400E,#FCD34D);--warnBg:light-dark(#FFFBEB,#3A2E10);--bad:light-dark(#B91C1C,#FCA5A5);--badBg:light-dark(#FEF2F2,#3B1515)}
+    --cta:#C2410C;--ok:light-dark(#166534,#6EE7A0);--okBg:light-dark(#ECFDF3,#123526);--warn:light-dark(#92400E,#FCD34D);--warnBg:light-dark(#FFFBEB,#3A2E10);--bad:light-dark(#B91C1C,#FCA5A5);--badBg:light-dark(#FEF2F2,#3B1515)}
     &[data-theme=light]{color-scheme:light}&[data-theme=dark]{color-scheme:dark}
     *{box-sizing:border-box;min-width:0}
-    &{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+    &{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 Inter,system-ui,sans-serif;container-type:inline-size}
     button,input,select,textarea{font:inherit;color:inherit}
     :focus-visible{outline:3px solid #F59E0B;outline-offset:2px}
-    .app{display:grid;grid-template-columns:230px minmax(0,1fr);min-height:100vh}
-    .side{background:var(--side);color:#C9CFF5;padding:16px 10px;position:sticky;top:0;height:100vh}
-    .side .logo{font-weight:800;font-size:22px;color:#fff;padding:4px 10px 6px}
-    .side .who{font-size:13px;color:#8A90B8;padding:0 10px 14px}
-    .side a{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;color:#C9CFF5;text-decoration:none;font-size:14px;font-weight:500}
-    .side a:hover{background:#1C2450}.side a[aria-current=page]{background:#fff;color:#111A66;font-weight:700}
-    .side .dim{opacity:.55;pointer-events:none}
-    .mbar{display:none}
-    main{padding:20px clamp(14px,2.5vw,28px) 48px;max-width:1180px;width:100%;display:flex;flex-direction:column;gap:16px}
-    h1{margin:0;font-size:clamp(22px,3vw,28px);font-weight:800;color:var(--navy)}
+    main{padding:20px clamp(14px,2.5cqi,28px) 48px;max-width:1180px;width:100%;display:flex;flex-direction:column;gap:16px}
+    h1{margin:0;font-size:clamp(22px,3cqi,28px);font-weight:800;color:var(--navy)}
     .card{background:var(--card);border:1px solid var(--line);border-radius:14px}
     .btn{height:42px;padding:0 16px;border-radius:10px;border:1px solid var(--line2);background:var(--card);color:var(--navy);font-weight:700;font-size:14px;cursor:pointer;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none}
     .btn.go{background:var(--cta);border-color:var(--cta);color:#fff}.btn.navy{background:var(--navy);border-color:var(--navy);color:var(--onNavy)}
@@ -56,7 +43,7 @@
     .steps .n{width:30px;height:30px;border-radius:99px;display:grid;place-items:center;background:var(--bg);font-weight:700;font-size:13px}
     .steps .cur{border-color:var(--navy);color:var(--navy);font-weight:700}.steps .cur .n{background:var(--navy);color:var(--onNavy)}
     .steps .done .n{background:var(--ok);color:#fff}.steps .miss .n{background:var(--warnBg);color:var(--warn)}
-    .body{padding:clamp(16px,2.5vw,24px);display:flex;flex-direction:column;gap:18px}
+    .body{padding:clamp(16px,2.5cqi,24px);display:flex;flex-direction:column;gap:18px}
     .fh{display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap}.fh h2{margin:0;font-size:20px;color:var(--navy)}
     .fnav{display:flex;justify-content:space-between;gap:10px;border-top:1px solid var(--line);padding-top:16px;flex-wrap:wrap}
     .fnav .r{display:flex;gap:8px;flex-wrap:wrap}
@@ -105,18 +92,17 @@
     .tl .done .dot{background:var(--ok);border-color:var(--ok);color:#fff}.tl .cur .dot{border-color:var(--navy);background:var(--navy);color:var(--onNavy)}
     .tl .t{font-weight:700;padding-top:4px}.tl .cur .t{color:var(--navy)}.tl .up .t{color:var(--muted);font-weight:500}
     .tl .d{font-size:13px;color:var(--muted)}
-    .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--navy);color:var(--onNavy);padding:10px 16px;border-radius:10px;font-weight:600;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9;max-width:92vw;text-align:center}.toast.on{opacity:1}.toast.bad{background:var(--bad);color:#fff}
+    .toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--navy);color:var(--onNavy);padding:10px 16px;border-radius:10px;font-weight:600;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9;max-width:92vw;text-align:center}.toast.on{display:block;opacity:1;width:max-content;border:0;box-shadow:none}.toast.bad{background:var(--bad);color:#fff}
     .foot{font-size:12px;color:var(--muted)}
-    .journey{}@media(max-width:980px){.journey{grid-template-columns:1fr}}
-    @media(max-width:860px){.app{grid-template-columns:1fr}.side{display:none;position:fixed;inset:0 auto 0 0;width:260px;z-index:8}.app.nav .side{display:block}
-     .mbar{display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--card);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}.mbar b{color:var(--navy)}
+    .journey{}@container(max-width:980px){.journey{grid-template-columns:1fr}}
+    @container (max-width:860px){
      .meter{margin-left:0;flex-basis:100%}.fnav .btn{flex:1}.fnav .r{flex-basis:100%}.dr{grid-template-columns:28px minmax(0,1fr)}.dr .a{grid-column:2;justify-content:flex-start}}
     @media(prefers-reduced-motion:reduce){.toast,.meter i{transition:none}}
 }
 
 .oel-student {
     [hidden] { display: none !important; }
-    .student-main, [data-student-page] { min-width: 0; }
+    [data-student-page] { min-width: 0; }
     [data-student-page] { display: flex; flex-direction: column; gap: 16px; }
     [data-student-page][aria-busy="true"] { opacity: .65; }
     [data-student-title], .ph h2, .fh h2 { line-height: inherit; }
@@ -183,7 +169,7 @@
         display: flex;
         flex-direction: column;
         gap: 18px;
-        padding: clamp(16px, 2.5vw, 24px);
+        padding: clamp(16px, 2.5cqi, 24px);
         border: 1px solid var(--line);
         border-radius: 14px;
         background: var(--card);
@@ -208,34 +194,13 @@
     .student-content > .row { margin-inline: 0; }
     .student-content h1 { margin-block-end: 12px; }
     .student-content [role="tablist"] { flex-wrap: wrap; row-gap: 8px; }
-    .side { overflow-y: auto; }
-    .side .who { overflow-wrap: anywhere; }
-    .student-logout {
-        width: 100%;
-        border: 0;
-        border-radius: 10px;
-        padding: 10px 12px;
-        background: transparent;
-        color: #C9CFF5;
-        text-align: left;
-        font-size: 14px;
-    }
-    .student-logout:hover { background: #1C2450; }
-    .student-backdrop { display: none; }
 
-    @media (max-width: 860px) {
+
+    @container (max-width: 860px) {
         .student-content .card-body { padding: 14px; }
-        .app.nav .student-backdrop {
-            display: block;
-            position: fixed;
-            z-index: 7;
-            inset: 0;
-            border: 0;
-            background: rgb(15 21 48 / .45);
-        }
         .student-content .offcanvas { width: min(100vw, 440px) !important; }
     }
-    @media (max-width: 575px) {
+    @container (max-width: 575px) {
         .profile-editor .tab-pane form .row > [class*="col-"],
         .student-content .offcanvas form .row > [class*="col-"] {
             width: 100%;
@@ -268,8 +233,10 @@
     .ov summary { color: var(--navy); font-size: 14px; font-weight: 600; cursor: pointer; padding-block: 6px; }
     .ov details + details { border-top: 1px dashed var(--line); }
     .card.ph + .note, .note + .ov { margin-top: 16px; }
-    @media (max-width: 860px) {
+    @container (max-width: 860px) {
         .profile-editor :is(.inp, .form-control) { font-size: 16px; }
         .profile-editor .fnav { flex-wrap: wrap; gap: 8px; }
     }
 }
+
+.oel-student .ptabs { flex-wrap: wrap; }

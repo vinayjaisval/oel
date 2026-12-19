@@ -1,6 +1,6 @@
 @extends('admin.student.portal')
 
-@section('main-content')
+@section('student-content')
     @php
         $name = trim(implode(' ', array_filter([$about_student->first_name, $about_student->middle_name, $about_student->last_name])));
         $initials = mb_strtoupper(mb_substr($about_student->first_name ?? '', 0, 1) . mb_substr($about_student->last_name ?? '', 0, 1));

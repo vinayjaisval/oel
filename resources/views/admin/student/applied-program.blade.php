@@ -1,6 +1,6 @@
 @extends('admin.student.portal')
 
-@section('main-content')
+@section('student-content')
     @if ($completion && $completion['percent'] < 100)
         <p class="note n-warn">Your profile is {{ $completion['percent'] }}% complete. Universities need a complete profile.
             <a href="{{ route('student-profile') }}" data-student-tab="student-profile">Finish your profile</a>.
