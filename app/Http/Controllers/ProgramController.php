@@ -35,91 +35,93 @@ use Carbon\carbon;
 
 class ProgramController extends Controller
 {
+    private function needsUpdate($query)
+    {
+        return $query->whereHas('school')
+            ->where('updated_at', '<', now()->subMonths(2)->startOfDay());
+    }
+
+    private function pendingApproval($query)
+    {
+        return $query->whereNull('rejection_reason')
+            ->where(fn ($q) => $q->whereNull('is_approved')->orWhere('is_approved', 0));
+    }
+
     public function manage_program(Request $request)
-{
-    // FIX: remove default dropdown values
-    $approve_status = ($request->approve_status == "-Select Approval-") ? null : $request->approve_status;
-    $user_id        = ($request->user_id == "-Select User-") ? null : $request->user_id;
-
-    $program = Program::query()
-        ->select([
-            'id', 'name', 'school_id', 'program_level_id', 'length', 'intake', 'year',
-            'is_approved', 'scholarship_available', 'scholarship_amount', 'scholarship_currency',
-            'user_id', 'updated_at', 'created_at',
-        ])
-        ->with([
-            'programLevel:id,name',
-            'school:id,university_name',
-        ])
-
-        // University name search
-        ->when($request->univerisity_name, function ($query, $universityName) {
-            $query->whereHas('school', function ($q) use ($universityName) {
-                $q->where('university_name', 'LIKE', "%{$universityName}%");
-            });
-        })
-
-        // Program name search
-        ->when($request->program_name, function ($query, $programName) {
-            if (strlen($programName) === 1) {
-                $query->where('name', 'LIKE', "{$programName}%");
-            } else {
-                $query->where('name', 'LIKE', "%{$programName}%");
-            }
-        })
-
-        // Date filtering
-        ->when($request->from_date && $request->to_date, function ($query) use ($request) {
-            $query->whereBetween('updated_at', [$request->from_date, $request->to_date]);
-        })
-        ->when($request->from_date && !$request->to_date, function ($query) use ($request) {
-            $query->whereDate('updated_at', '>=', $request->from_date);
-        })
-        ->when(!$request->from_date && $request->to_date, function ($query) use ($request) {
-            $query->whereDate('updated_at', '<=', $request->to_date);
-        })
-
-        // 🎯 USER filter FIXED
-        ->when($user_id, function ($query, $userId) {
-            $query->where('user_id', $userId);
-        })
-
-        // 🎯 APPROVAL filter FIXED
-        ->when($approve_status, function ($query, $status) {
-            if ($status === 'approve') {
-                $query->where('is_approved', 1);
-            } elseif ($status === 'unapprove') {
-                $query->where('is_approved', 0);
-            } elseif ($status === 'unapprove_including_null') {
-                $query->where(function ($q) { $q->whereNull('is_approved')->orWhere('is_approved', 0); });
-            }
-        })
-
-        ->latest();
-
-    $program = $program->paginate(20)->appends($request->all());
-
-    $eng_proficiency_level = EngProficiencyLevel::all();
-
-    $users = User::whereIn('admin_type', ['Sub Data-Operator', 'Data oprator', 'Digital Marketing'])
-        ->where('is_approve', 1)
-        ->get(['id', 'name']);
-
-    $stats = Cache::remember('manage_program_stats', 300, function () {
-        return [
+    {
+        $tab = in_array($request->tab, ['pending', 'update'], true) ? $request->tab : 'all';
+        $size = in_array($request->integer('per_page'), [50, 100]) ? $request->integer('per_page') : 25;
+        $stats = Cache::remember('manage_program_stats_v2', 300, fn () => [
             'total' => Program::count(),
             'approved' => Program::where('is_approved', 1)->count(),
-            'pending' => Program::where('is_approved', 0)->count(),
-            'with_scholarship' => Program::where('scholarship_available', 1)->count(),
-        ];
-    });
+            'pending' => $this->pendingApproval(Program::query())->count(),
+            'update' => $this->needsUpdate(Program::query())->count(),
+        ]);
 
-    return view('admin.program.manage-program', compact('program', 'users', 'eng_proficiency_level', 'stats'));
-}
+        if (!$request->ajax()) {
+            $users = User::whereIn('admin_type', ['Sub Data-Operator', 'Data oprator', 'Digital Marketing'])
+                ->where('is_approve', 1)->orderBy('name')->get(['id', 'name']);
+
+            return view('admin.program.manage-program', compact('users', 'stats'));
+        }
+
+        $request->validate([
+            'program_name' => 'nullable|string|max:1000',
+            'univerisity_name' => 'nullable|string|max:1000',
+            'user_id' => 'nullable|integer',
+            'from_date' => 'nullable|date_format:Y-m-d',
+            'to_date' => ['nullable', 'date_format:Y-m-d', ...($request->filled('from_date') ? ['after_or_equal:from_date'] : [])],
+        ]);
+
+        $query = Program::select(['id', 'name', 'school_id', 'length', 'intake', 'year', 'is_approved', 'rejection_reason'])
+            ->with('school:id,university_name');
+        if ($tab === 'update') {
+            $this->needsUpdate($query)->addSelect(['user_id', 'updated_at'])->with('user:id,name');
+        } else {
+            $query->addSelect(['program_level_id', 'scholarship_available'])->with('programLevel:id,name');
+        }
+
+        if ($tab === 'pending') {
+            $this->pendingApproval($query);
+        } elseif ($tab === 'all') {
+            match ($request->approve_status) {
+                'approve' => $query->where('is_approved', 1),
+                'unapprove' => $query->where('is_approved', 0),
+                'unapprove_including_null' => $query->where(fn ($q) => $q->whereNull('is_approved')->orWhere('is_approved', 0)),
+                'rejected' => $query->where('is_approved', 0)->whereNotNull('rejection_reason'),
+                default => null,
+            };
+        }
+
+        if ($request->filled('program_name')) {
+            $name = $request->program_name;
+            $query->where('name', 'like', (strlen($name) === 1 ? '' : '%').$name.'%');
+        }
+        if ($request->filled('univerisity_name')) {
+            $query->whereHas('school', fn ($q) => $q->where('university_name', 'like', '%'.$request->univerisity_name.'%'));
+        }
+        if ($request->filled('user_id')) {
+            $query->where('user_id', $request->user_id);
+        }
+        if ($request->filled('from_date')) {
+            $query->where('updated_at', '>=', $request->from_date);
+        }
+        if ($request->filled('to_date')) {
+            $query->where('updated_at', '<', $request->date('to_date')->addDay());
+        }
+
+        $program = $query->latest()->orderByDesc('id')->paginate($size);
+
+        return response()->json([
+            'html' => view('admin.program.program-table', compact('program', 'tab'))->render(),
+            'stats' => $stats,
+            'lastPage' => $program->lastPage(),
+        ]);
+    }
 
     public static function forgetProgramStatsCache()
     {
-        Cache::forget('manage_program_stats');
+        Cache::forget('manage_program_stats_v2');
     }
 
     public function searchUniversities(Request $request)
@@ -146,21 +148,8 @@ class ProgramController extends Controller
 
     public function approve_program(Request $request)
     {
-        $program = Program::with('study_type', 'educationLevel', 'currency_data', 'ProgramCategory', 'school')->where('is_approved', 1)
-            ->whereHas('school', function ($query) use ($request) {
-                if ($request->univerisity_name) {
-                    $query->where('university_name', 'LIKE', "%{$request->univerisity_name}%");
-                }
-            });
-        $user = Auth::user();
-        if (!($user->hasRole('Administrator'))) {
-            //$program->where('user_id',$user->id);
-        }
-        if ($request->program_name) {
-            $program->where('name', 'LIKE', "%{$request->program_name}%");
-        }
-        $program = $program->paginate(12);
-        return view('admin.program.approve', compact('program'));
+        return redirect()->route('manage-program', ['tab' => 'pending'] + $request->query());
+
     }
 
 
@@ -322,6 +311,7 @@ class ProgramController extends Controller
         $programSave = Program::find($id);
         Cache::forget("program_details_{$id}");
         $programSave->update([
+            'updated_at' => now(),
             // 'user_id' => Auth::user()->id,
             'school_id' => $request->school_id,
             'name' => $request->name,
@@ -1469,49 +1459,32 @@ public function total_applied_program(Request $request)
 
     public function update_program_month(Request $request)
     {
+        return redirect()->route('manage-program', ['tab' => 'update'] + $request->query());
 
-
-        $program = Program::with('study_type', 'educationLevel', 'programLevel', 'currency_data', 'ProgramCategory', 'school')
-            ->whereHas('school', function ($query) use ($request) {
-                if ($request->univerisity_name) {
-                    $query->where('university_name', 'LIKE', "%{$request->univerisity_name}%");
-                }
-            })->latest();
-        $user = Auth::user();
-        if (!($user->hasRole('Administrator'))) {
-            //$program->where('user_id',$user->id);
-        }
-        if ($request->program_name) {
-            $program->where('name', 'LIKE', "%{$request->program_name}%");
-        }
-        if ($request->approve_status == 'approve') {
-            $program->where('is_approved', 1);
-        } else if ($request->approve_status == 'unapprove') {
-            $program->where('is_approved', 0);
-        }
-        $program = $program->whereDate('updated_at', '<', Carbon::now()->subMonths(2))->paginate(12);
-
-        $eng_proficiency_level = EngProficiencyLevel::get();
-        return view('admin.program.program_month', compact('program', 'eng_proficiency_level'));
-
-        // $oldprogram = Program::whereDate('updated_at', '<', Carbon::now()->subMonths(3))->paginate(12);
-
-        // return view('admin.program.program_month',compact('oldprogram'));
     }
   
-   public function toggleApproval(Request $request)
+    public function toggleApproval(Request $request)
     {
+        $request->validate([
+            'id' => 'required|integer',
+            'status' => 'required|boolean',
+            'action' => 'nullable|in:reject',
+            'rejection_reason' => 'required_if:action,reject|nullable|string|max:1000',
+        ]);
         $item = Program::find($request->id);
 
         if (!$item) {
             return response()->json(['message' => 'Item not found'], 404);
         }
 
+        $previous = ['status' => (int) $item->is_approved, 'rejection_reason' => $item->rejection_reason];
         $item->is_approved = $request->status;
+        $item->rejection_reason = $request->boolean('status') ? null : $request->input('rejection_reason');
         $item->save();
         self::forgetProgramStatsCache();
 
         return response()->json([
+            'previous' => $previous,
             'message' => $request->status ? 'Approved Successfully' : 'Unapproved Successfully'
         ]);
     }
