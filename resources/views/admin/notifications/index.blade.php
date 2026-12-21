@@ -5,8 +5,8 @@
         @forelse($items as $item)
             <form action="{{ $item['url'] }}" method="POST">
                 @csrf
-                <button class="list-group-item list-group-item-action {{ $item['unread'] ? 'fw-bold' : '' }} {{ in_array($item['kind'], ['failed','bounced']) ? 'text-danger' : '' }}">
-                    {{ $item['title'] }} ? {{ $item['context'] }}
+                <button class="list-group-item list-group-item-action {{ $item['unread'] ? 'fw-bold' : '' }} {{ in_array($item['kind'], ['failed','bounced','student-failed','student-bounced']) ? 'text-danger' : '' }}">
+                    {{ $item['title'] }} · {{ $item['context'] }}
                     <small class="float-end">{{ $item['time_label'] }}</small>
                 </button>
             </form>

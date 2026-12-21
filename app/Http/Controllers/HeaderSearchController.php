@@ -30,7 +30,7 @@ class HeaderSearchController extends Controller
                         'id' => $row->id,
                         'name' => trim(implode(' ', array_map(fn ($key) => $row->$key, $fields))),
                         'email' => $row->email,
-                        'phone' => strlen($phone) >= 7 ? substr($phone, 0, 2) . '?????' . substr($phone, -3) : '',
+                        'phone' => strlen($phone) >= 7 ? substr($phone, 0, 2) . '•••••' . substr($phone, -3) : '',
                     ];
                 });
         };

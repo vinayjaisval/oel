@@ -34,7 +34,7 @@ class NotificationCenterController extends Controller
         $count = (clone $query)->whereNull('receipt.read_at')->count();
         $kinds = match ($request->query('tab')) {
             'lead' => ['assignment', 'unassigned', 'team', 'followup', 'new-lead'],
-            'pay' => ['payment', 'failed', 'bounced'],
+            'pay' => ['payment', 'failed', 'bounced', 'student-payment', 'student-failed', 'student-bounced'],
             'doc' => ['document'],
             default => [],
         };
@@ -86,6 +86,8 @@ class NotificationCenterController extends Controller
             'program-update' => route('updation-program'),
             'university-update' => route('update-university'),
             'new-lead' => route('leads-filter', ['lead_status' => 1]),
+            'student-payment', 'student-failed', 'student-bounced' => $request->user()->hasRole('student')
+                ? route('student-profile') : route('student-list', ['email' => $item->context]),
             'document' => $request->user()->hasRole('student') ? route('student-edit') : route('student-list'),
             'failed', 'bounced', 'payment' => route('manage-lead', ['id' => $item->record_id, 'tab' => 'payments']),
             'student-app', 'student-status' => route('applied-program'),
@@ -201,6 +203,25 @@ class NotificationCenterController extends Controller
         }
 
         if (isset($studentIds)) {
+            // Student payment links use a user ID. Lead payment links use a lead ID.
+            $links = DB::table('payments_link as link')->join('student as owner', 'owner.user_id', '=', 'link.user_id')
+                ->whereColumn('owner.email', 'link.email')->whereIn('owner.user_id', $studentIds);
+            if (isset($leads)) {
+                $links->addWhereExistsQuery((clone $leads)->whereColumn('student_by_agent.id', 'link.user_id')
+                    ->whereColumn('student_by_agent.email', 'link.email')->selectRaw('1'), 'and', true);
+            }
+            $failed = (clone $links)->whereIn('link.link_status', ['failed', 'bounced'])
+                ->whereRaw('COALESCE(link.updated_at, link.created_at) >= ?', [$since]);
+            $activity->unionAll($this->selectActivity($failed,
+                "CASE WHEN link.link_status = 'failed' THEN 'student-failed' ELSE 'student-bounced' END",
+                'link.id', 'COALESCE(link.updated_at, link.created_at)', 'owner.user_id', 'owner.email',
+                'COALESCE(link.updated_at, link.created_at)'));
+            $paid = $links->join('payments as payment', 'payment.fallowp_unique_id', '=', 'link.fallowp_unique_id')
+                ->where('payment.payment_status', 'success')->where('payment.created_at', '>=', $since)
+                ->groupBy('link.id', 'owner.user_id', 'owner.email');
+            $activity->unionAll($this->selectActivity($paid, "'student-payment'", 'link.id', "'1'",
+                'owner.user_id', 'owner.email', 'MIN(payment.created_at)'));
+
             $documents = DB::table('student_documents as doc')->join('users', 'users.id', '=', 'doc.student_id')
                 ->whereIn('doc.student_id', $studentIds)->whereRaw('COALESCE(doc.updated_at, doc.created_at) >= ?', [$since]);
             $activity->unionAll($this->selectActivity($documents, "'document'", 'doc.id',
@@ -278,14 +299,14 @@ class NotificationCenterController extends Controller
             'program-update' => ['Programs needing updates', 'Open programs', 'layers'],
             'university-update' => ['Universities needing updates', 'Open universities', 'uni'],
             'document' => ['Document uploaded', 'Open documents', 'file'],
-            'failed' => ['Payment link failed', 'Open lead', 'wallet'],
-            'bounced' => ['Payment link bounced', 'Open lead', 'wallet'],
+            'student-failed', 'failed' => ['Payment link failed', 'Open lead', 'wallet'],
+            'student-bounced', 'bounced' => ['Payment link bounced', 'Open lead', 'wallet'],
             'new-lead' => ['New lead', 'Open leads', 'leads'],
             'unassigned' => ['New lead to assign', 'Open lead', 'user-plus'],
             'assignment' => ['Lead assigned to you', 'Open lead', 'user'],
             'team' => ['Lead assigned to your team', 'Open lead', 'users'],
             'followup' => [$time->isToday() ? 'Follow-up due today' : 'Follow-up overdue', 'Open lead', 'calendar-days'],
-            'payment' => ['Payment recorded', 'View payment', 'credit-card'],
+            'student-payment', 'payment' => ['Payment recorded', 'View payment', 'credit-card'],
             'university' => ['University needs review', 'Open review queue', 'building-columns'],
             'student-app' => ['Application submitted', 'View applications', 'file-lines'],
             'case-app' => ['New application submitted', 'Open case', 'file-lines'],
