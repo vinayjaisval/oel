@@ -32,94 +32,111 @@ use Illuminate\Support\Facades\Cache;
 use App\Models\PaymentsLink;
 use Illuminate\Support\Facades\DB;
 use Carbon\carbon;
+use Illuminate\Validation\Rule;
+use Illuminate\Support\Str;
 
 class ProgramController extends Controller
 {
+    private function needsUpdate($query)
+    {
+        return $query->whereNull('rejection_reason')->whereHas('school')
+            ->where('updated_at', '<', now()->subMonths(2)->startOfDay());
+    }
+
+    private function pendingApproval($query)
+    {
+        return $query->whereNull('rejection_reason')
+            ->where(fn ($q) => $q->whereNull('is_approved')->orWhere('is_approved', 0));
+    }
+
     public function manage_program(Request $request)
-{
-    // FIX: remove default dropdown values
-    $approve_status = ($request->approve_status == "-Select Approval-") ? null : $request->approve_status;
-    $user_id        = ($request->user_id == "-Select User-") ? null : $request->user_id;
-
-    $program = Program::query()
-        ->select([
-            'id', 'name', 'school_id', 'program_level_id', 'length', 'intake', 'year',
-            'is_approved', 'scholarship_available', 'scholarship_amount', 'scholarship_currency',
-            'user_id', 'updated_at', 'created_at',
-        ])
-        ->with([
-            'programLevel:id,name',
-            'school:id,university_name',
-        ])
-
-        // University name search
-        ->when($request->univerisity_name, function ($query, $universityName) {
-            $query->whereHas('school', function ($q) use ($universityName) {
-                $q->where('university_name', 'LIKE', "%{$universityName}%");
-            });
-        })
-
-        // Program name search
-        ->when($request->program_name, function ($query, $programName) {
-            if (strlen($programName) === 1) {
-                $query->where('name', 'LIKE', "{$programName}%");
-            } else {
-                $query->where('name', 'LIKE', "%{$programName}%");
-            }
-        })
-
-        // Date filtering
-        ->when($request->from_date && $request->to_date, function ($query) use ($request) {
-            $query->whereBetween('updated_at', [$request->from_date, $request->to_date]);
-        })
-        ->when($request->from_date && !$request->to_date, function ($query) use ($request) {
-            $query->whereDate('updated_at', '>=', $request->from_date);
-        })
-        ->when(!$request->from_date && $request->to_date, function ($query) use ($request) {
-            $query->whereDate('updated_at', '<=', $request->to_date);
-        })
-
-        // 🎯 USER filter FIXED
-        ->when($user_id, function ($query, $userId) {
-            $query->where('user_id', $userId);
-        })
-
-        // 🎯 APPROVAL filter FIXED
-        ->when($approve_status, function ($query, $status) {
-            if ($status === 'approve') {
-                $query->where('is_approved', 1);
-            } elseif ($status === 'unapprove') {
-                $query->where('is_approved', 0);
-            } elseif ($status === 'unapprove_including_null') {
-                $query->where(function ($q) { $q->whereNull('is_approved')->orWhere('is_approved', 0); });
-            }
-        })
-
-        ->latest();
-
-    $program = $program->paginate(20)->appends($request->all());
-
-    $eng_proficiency_level = EngProficiencyLevel::all();
-
-    $users = User::whereIn('admin_type', ['Sub Data-Operator', 'Data oprator', 'Digital Marketing'])
-        ->where('is_approve', 1)
-        ->get(['id', 'name']);
-
-    $stats = Cache::remember('manage_program_stats', 300, function () {
-        return [
+    {
+        abort_unless($request->user()->canAny(['manage_program.manage_program_view', 'programs.view', 'programs.update', 'approve_program.approve_program_view']), 403);
+        $tab = in_array($request->tab, ['pending', 'update', 'rejected'], true) ? $request->tab : 'all';
+        $size = in_array($request->integer('per_page'), [50, 100]) ? $request->integer('per_page') : 25;
+        $stats = Cache::remember('manage_program_stats_v3', 300, fn () => [
             'total' => Program::count(),
+            'rejected' => Program::where('is_approved', 0)->whereNotNull('rejection_reason')->count(),
             'approved' => Program::where('is_approved', 1)->count(),
-            'pending' => Program::where('is_approved', 0)->count(),
-            'with_scholarship' => Program::where('scholarship_available', 1)->count(),
-        ];
-    });
+            'pending' => $this->pendingApproval(Program::query())->count(),
+            'update' => $this->needsUpdate(Program::query())->count(),
+        ]);
 
-    return view('admin.program.manage-program', compact('program', 'users', 'eng_proficiency_level', 'stats'));
-}
+        if (!$request->ajax()) {
+            $users = User::whereIn('admin_type', ['Sub Data-Operator', 'Data oprator', 'Digital Marketing'])
+                ->where('is_approve', 1)->orderBy('name')->get(['id', 'name']);
+
+            return view('admin.program.manage-program', compact('users', 'stats'));
+        }
+
+        $request->validate([
+            'program_name' => 'nullable|string|max:1000',
+            'univerisity_name' => 'nullable|string|max:1000',
+            'user_id' => 'nullable|integer',
+            'reason' => ['nullable', 'string', Rule::in(Program::REASONS)],
+            'from_date' => 'nullable|date_format:Y-m-d',
+            'to_date' => ['nullable', 'date_format:Y-m-d', ...($request->filled('from_date') ? ['after_or_equal:from_date'] : [])],
+        ]);
+
+        $query = Program::select(['id', 'name', 'school_id', 'length', 'intake', 'year', 'is_approved', 'rejection_reason'])
+            ->with('school:id,university_name');
+        if ($tab === 'rejected') {
+            $query->where('is_approved', 0)->whereNotNull('rejection_reason')
+                ->addSelect(['user_id', 'rejection_note', 'rejected_at', 'rejected_by'])
+                ->with(['user:id,name', 'reviewer:id,name'])->orderByDesc('rejected_at');
+            if ($request->filled('reason')) {
+                $query->where(fn ($q) => $q->where('rejection_reason', $request->reason)
+                    ->orWhere('rejection_reason', 'like', $request->reason.' — %'));
+            }
+        } elseif ($tab === 'update') {
+            $this->needsUpdate($query)->addSelect(['user_id', 'updated_at'])->with('user:id,name');
+        } else {
+            $query->addSelect(['program_level_id', 'scholarship_available'])->with('programLevel:id,name');
+        }
+
+        if ($tab === 'pending') {
+            $this->pendingApproval($query);
+        } elseif ($tab === 'all') {
+            match ($request->approve_status) {
+                'approve' => $query->where('is_approved', 1),
+                'unapprove' => $query->where('is_approved', 0),
+                'unapprove_including_null' => $query->where(fn ($q) => $q->whereNull('is_approved')->orWhere('is_approved', 0)),
+                'rejected' => $query->where('is_approved', 0)->whereNotNull('rejection_reason'),
+                default => null,
+            };
+        }
+
+        if ($request->filled('program_name')) {
+            $name = $request->program_name;
+            $query->where('name', 'like', (strlen($name) === 1 ? '' : '%').$name.'%');
+        }
+        if ($request->filled('univerisity_name')) {
+            $query->whereHas('school', fn ($q) => $q->where('university_name', 'like', '%'.$request->univerisity_name.'%'));
+        }
+        if ($request->filled('user_id')) {
+            $query->where('user_id', $request->user_id);
+        }
+        if ($request->filled('from_date')) {
+            $query->where('updated_at', '>=', $request->from_date);
+        }
+        if ($request->filled('to_date')) {
+            $query->where('updated_at', '<', $request->date('to_date')->addDay());
+        }
+
+        $program = $query->latest()->orderByDesc('id')->paginate($size);
+
+        // Drop Blade indentation between tags on the 100-row page.
+        $html = view('admin.program.program-table', compact('program', 'tab'))->render();
+        return response()->json([
+            'html' => preg_replace('/>\s+</', '><', $html),
+            'stats' => $stats,
+            'lastPage' => $program->lastPage(),
+        ]);
+    }
 
     public static function forgetProgramStatsCache()
     {
-        Cache::forget('manage_program_stats');
+        Cache::forget('manage_program_stats_v3');
     }
 
     public function searchUniversities(Request $request)
@@ -146,21 +163,7 @@ class ProgramController extends Controller
 
     public function approve_program(Request $request)
     {
-        $program = Program::with('study_type', 'educationLevel', 'currency_data', 'ProgramCategory', 'school')->where('is_approved', 1)
-            ->whereHas('school', function ($query) use ($request) {
-                if ($request->univerisity_name) {
-                    $query->where('university_name', 'LIKE', "%{$request->univerisity_name}%");
-                }
-            });
-        $user = Auth::user();
-        if (!($user->hasRole('Administrator'))) {
-            //$program->where('user_id',$user->id);
-        }
-        if ($request->program_name) {
-            $program->where('name', 'LIKE', "%{$request->program_name}%");
-        }
-        $program = $program->paginate(12);
-        return view('admin.program.approve', compact('program'));
+        return redirect()->route('manage-program', ['tab' => 'pending'] + $request->query());
     }
 
 
@@ -272,6 +275,9 @@ class ProgramController extends Controller
 
     public function edit_program($id)
     {
+        if (request()->boolean('resubmit')) {
+            abort_unless(auth()->user()->can('programs.update'), 403);
+        }
         $program = Program::with('currency_data')->find($id);
 
         $selected_university = University::where('id', $program->school_id)->first(['id', 'university_name']);
@@ -319,9 +325,16 @@ class ProgramController extends Controller
             'scholarship_currency' => 'required_if:scholarship_available,1|nullable|max:10',
         ]);
 
-        $programSave = Program::find($id);
+        $programSave = Program::findOrFail($id);
+        if ($request->boolean('resubmit')) {
+            abort_unless($request->user()->can('programs.update'), 403);
+            abort_if($programSave->is_approved || $programSave->rejection_reason === null, 409);
+            $programSave->clearRejection();
+            $programSave->is_approved = 0;
+        }
         Cache::forget("program_details_{$id}");
         $programSave->update([
+            'updated_at' => now(),
             // 'user_id' => Auth::user()->id,
             'school_id' => $request->school_id,
             'name' => $request->name,
@@ -360,6 +373,9 @@ class ProgramController extends Controller
             'scholarship_currency' => $request->scholarship_available == 1 ? $request->scholarship_currency : null,
         ]);
         self::forgetProgramStatsCache();
+        if ($request->boolean('resubmit')) {
+            return redirect()->route('manage-program', ['tab' => 'pending'])->with('success', 'Program resubmitted for approval.');
+        }
         return redirect()->route('manage-program')->with('success', 'Program Updated Successfully');
     }
 
@@ -1469,50 +1485,58 @@ public function total_applied_program(Request $request)
 
     public function update_program_month(Request $request)
     {
-
-
-        $program = Program::with('study_type', 'educationLevel', 'programLevel', 'currency_data', 'ProgramCategory', 'school')
-            ->whereHas('school', function ($query) use ($request) {
-                if ($request->univerisity_name) {
-                    $query->where('university_name', 'LIKE', "%{$request->univerisity_name}%");
-                }
-            })->latest();
-        $user = Auth::user();
-        if (!($user->hasRole('Administrator'))) {
-            //$program->where('user_id',$user->id);
-        }
-        if ($request->program_name) {
-            $program->where('name', 'LIKE', "%{$request->program_name}%");
-        }
-        if ($request->approve_status == 'approve') {
-            $program->where('is_approved', 1);
-        } else if ($request->approve_status == 'unapprove') {
-            $program->where('is_approved', 0);
-        }
-        $program = $program->whereDate('updated_at', '<', Carbon::now()->subMonths(2))->paginate(12);
-
-        $eng_proficiency_level = EngProficiencyLevel::get();
-        return view('admin.program.program_month', compact('program', 'eng_proficiency_level'));
-
-        // $oldprogram = Program::whereDate('updated_at', '<', Carbon::now()->subMonths(3))->paginate(12);
-
-        // return view('admin.program.program_month',compact('oldprogram'));
+        return redirect()->route('manage-program', ['tab' => 'update'] + $request->query());
     }
   
-   public function toggleApproval(Request $request)
+    public function toggleApproval(Request $request)
     {
-        $item = Program::find($request->id);
-
-        if (!$item) {
-            return response()->json(['message' => 'Item not found'], 404);
-        }
-
-        $item->is_approved = $request->status;
-        $item->save();
-        self::forgetProgramStatsCache();
-
-        return response()->json([
-            'message' => $request->status ? 'Approved Successfully' : 'Unapproved Successfully'
+        abort_unless($request->user()->can('approve_program.approve_program_view'), 403);
+        $request->validate([
+            'id' => 'required|integer',
+            'status' => 'required|boolean',
+            'action' => 'nullable|in:reject,reason',
+            'rejection_reason' => ['required_if:action,reject,reason', 'nullable', 'string', Rule::in(Program::REASONS)],
+            'rejection_note' => 'nullable|string|max:950',
+            'undo' => 'nullable|uuid',
         ]);
+
+        $key = 'program.undo.'.$request->user()->id.'.'.$request->id.'.';
+        $token = DB::transaction(function () use ($request, $key) {
+            $item = Program::lockForUpdate()->findOrFail($request->id);
+            $fields = ['is_approved', 'rejection_reason', 'rejection_note', 'rejected_by', 'rejected_at'];
+            $previous = $item->only($fields);
+            $token = null;
+
+            if ($request->filled('undo')) {
+                // Only restore the exact review this staff member just replaced.
+                $snapshot = Cache::pull($key.$request->undo);
+                abort_unless($snapshot && $previous == $snapshot['after'], 409);
+                $item->fill($snapshot['before']);
+            } elseif ($request->filled('action')) {
+                if ($request->action === 'reason') {
+                    abort_if($item->is_approved || $item->rejection_reason === null, 409);
+                } else {
+                    $item->rejected_by = $request->user()->id;
+                    $item->rejected_at = now();
+                }
+                $item->is_approved = 0;
+                $item->rejection_reason = $request->rejection_reason;
+                $item->rejection_note = $request->rejection_note;
+            } else {
+                $item->is_approved = (int) $request->boolean('status');
+                $item->clearRejection();
+            }
+
+            $item->save();
+            if (!$request->filled('undo')) {
+                $token = (string) Str::uuid();
+                Cache::put($key.$token, ['before' => $previous, 'after' => $item->only($fields)], 60);
+            }
+            return $token;
+        });
+
+        self::forgetProgramStatsCache();
+        Cache::forget("program_details_{$request->id}");
+        return response()->json(['undo' => $token, 'message' => 'Program status updated']);
     }
 }

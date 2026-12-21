@@ -386,6 +386,7 @@ Route::get('check-eligibility', [FrontendController::class, 'check_eligibility']
 
             // program module
             Route::get('manage-program', [ProgramController::class, 'manage_program'])->name('manage-program');
+            Route::get('update-program', [ProgramController::class, 'update_program_month']);
             Route::get('updation-program', [ProgramController::class, 'update_program_month'])->name('updation-program');
 
             Route::get('add-program', [ProgramController::class, 'add_program'])->name('add-program');
