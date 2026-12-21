@@ -1,12 +1,17 @@
 (() => {
-    const root = document.querySelector('[data-students]');
-    if (!root) return;
+    const root = document.querySelector('[data-oel-page]');
+    const page = root?.dataset.oelPage;
+    if (!page || root.dataset.workspaceBound) return;
+    root.dataset.workspaceBound = 'true';
 
-    const filters = root.querySelector('[data-list-filters]');
-    if (filters) {
-        initList();
-        return;
+    function run(name, init, container) {
+        try {
+            init(container);
+        } catch (error) {
+            console.error('[OEL workspace] ' + name, error);
+        }
     }
+
     let caseRequest;
     const casePanel = root.querySelector('[data-case-panel]');
     const toastEl = root.querySelector('[data-toast]');
@@ -29,7 +34,7 @@
     }
 
     async function loadUniversityCourses(select, universityId, selectedId) {
-        if (!universityId) return;
+        if (!select || !universityId) return;
         try {
             const response = await fetch(root.dataset.coursesEndpoint, {
                 method: 'POST',
@@ -44,7 +49,7 @@
     }
 
     async function loadOfferCourses(form, universityId, selectedId) {
-        const select = casePanel.querySelector('[data-offer-course]');
+        const select = form?.querySelector('[data-offer-course]');
         if (!select) return;
         select.innerHTML = '<option value="">Select</option>';
         if (!universityId) return;
@@ -60,14 +65,42 @@
         }
     }
 
-    function initStepForm() {
-        casePanel.querySelectorAll('[data-course-select]').forEach(select => {
+    function initTab(container) {
+        const content = container?.querySelector('[data-tab-content]');
+        if (!content) return;
+        switch (content.dataset.tabContent) {
+            case 'journey': run('journey', initStepForm, content); break;
+            case 'payments': run('payments', initPayments, content); break;
+            case 'documents': run('documents', initDocuments, content); break;
+            // Overview and applications have no controls to initialize.
+        }
+    }
+
+    function initDocuments(container) {
+        const table = container?.querySelector('table');
+        if (!table) return;
+        table.querySelectorAll('a[target="_blank"]').forEach(link => {
+            const name = link.closest('tr')?.querySelector('[data-l="Document"]')?.textContent;
+            if (name) link.setAttribute('aria-label', 'View ' + name);
+        });
+    }
+
+    function initPayments(container) {
+        const form = container?.querySelector('[data-add-payment-form]');
+        if (!form) return;
+        paymentSummary(form);
+    }
+
+    function initStepForm(container) {
+        const form = container?.querySelector('[data-journey-form]');
+        if (!form) return;
+        form.querySelectorAll('[data-course-select]').forEach(select => {
             loadUniversityCourses(select, select.dataset.university, select.dataset.selected);
         });
-        const offerUniversity = casePanel.querySelector('[data-offer-university]');
-        const offerCourse = casePanel.querySelector('[data-offer-course]');
-        if (offerUniversity && offerUniversity.value) {
-            loadOfferCourses(offerUniversity.closest('form'), offerUniversity.value, offerCourse?.dataset.selected || '');
+        const offerUniversity = form.querySelector('[data-offer-university]');
+        const offerCourse = form.querySelector('[data-offer-course]');
+        if (offerUniversity?.value && offerCourse) {
+            loadOfferCourses(form, offerUniversity.value, offerCourse.dataset.selected || '');
         }
     }
 
@@ -86,7 +119,7 @@
     let uniRequest;
 
     async function searchUniversities(input) {
-        const results = input.closest('.fld')?.querySelector('[data-uni-results]');
+        const results = input?.closest('.fld')?.querySelector('[data-uni-results]');
         if (!results) return;
         uniRequest?.abort();
         const active = new AbortController();
@@ -110,7 +143,7 @@
     }
 
     function removeUniversityChip(button) {
-        const chip = button.closest('[data-chip-uni]');
+        const chip = button?.closest('[data-chip-uni]');
         if (!chip) return;
         chip.remove();
         const chips = casePanel.querySelector('[data-uni-chips]');
@@ -124,6 +157,7 @@
     }
 
     function showJourneyErrors(form, errors) {
+        if (!form) return;
         form.querySelectorAll('[data-field-error]').forEach(el => el.remove());
         const ferr = form.querySelector('[data-ferr]');
         let shown = false;
@@ -136,7 +170,7 @@
                 note.dataset.fieldError = '';
                 note.style.color = 'var(--bad)';
                 note.textContent = message;
-                (field.closest('.fld') || field.parentElement).append(note);
+                (field.closest('.fld') || field.parentElement)?.append(note);
                 shown = true;
             }
         });
@@ -147,7 +181,8 @@
     }
 
     async function saveJourneyStep(form) {
-        const button = form.querySelector('button[type="submit"]');
+        const button = form?.querySelector('button[type="submit"]');
+        if (!form?.elements || button?.disabled) return;
         button?.setAttribute('disabled', '');
         const ferr = form.querySelector('[data-ferr]');
         if (ferr) ferr.hidden = true;
@@ -229,7 +264,7 @@
     }
 
     async function deleteVisaDocument(button) {
-        if (!confirm('Delete this document? This cannot be undone.')) return;
+        if (!button || !confirm('Delete this document? This cannot be undone.')) return;
         const row = button.closest('[data-doc-row]');
         try {
             const url = new URL(root.dataset.deleteVisaDocumentEndpoint);
@@ -253,9 +288,11 @@
     }
 
     async function addPayment(form) {
-        const button = form.querySelector('button[type="submit"]');
+        const button = form?.querySelector('button[type="submit"]');
+        if (!form?.elements || button?.disabled) return;
         const errorEl = form.querySelector('[data-pay-error]');
         const {master_service, paymentMode, amount, discount} = form.elements;
+        if (!master_service || !paymentMode || !amount || !discount || !errorEl) return;
         const errors = [];
         if (!master_service.value) errors.push('Choose a service.');
         if (!paymentMode.value) errors.push('Choose a payment mode.');
@@ -294,6 +331,7 @@
     }
 
     async function markPaymentPaid(button) {
+        if (!button || button.disabled) return;
         button.setAttribute('disabled', '');
         try {
             const response = await fetch(root.dataset.markPaidEndpoint, {
@@ -312,7 +350,7 @@
     }
 
     async function deletePayment(button) {
-        if (!confirm('Delete this payment entry? This cannot be undone.')) return;
+        if (!button || button.disabled || !confirm('Delete this payment entry? This cannot be undone.')) return;
         button.setAttribute('disabled', '');
         try {
             const url = new URL(root.dataset.deletePaymentEndpoint);
@@ -329,6 +367,7 @@
     }
 
     async function loadCase(url) {
+        if (!casePanel || !url?.searchParams.has('student')) return;
         caseRequest?.abort();
         const active = new AbortController();
         caseRequest = active;
@@ -348,7 +387,7 @@
                 next.searchParams.set('tab', url.searchParams.get('tab') || 'overview');
                 link.href = next;
             });
-            initStepForm();
+            run('tab', initTab, casePanel);
         } catch (error) {
             if (!active.signal.aborted) toast('Unable to open tab. Try again.');
         } finally {
@@ -356,19 +395,32 @@
         }
     }
 
-    function initList() {
-        const results = root.querySelector('[data-results]');
-        const error = root.querySelector('[data-list-error]');
+    function initPagination(container) {
+        const pager = container?.querySelector('[data-current]');
+        if (!pager) return;
+        const current = Number(pager.dataset.current);
+        for (const button of pager.querySelectorAll('[data-page]')) {
+            if (Number(button.dataset.page) === current) button.setAttribute('aria-label', 'Current page ' + current);
+        }
+    }
+
+    function initList(container) {
+        const list = container?.querySelector('[data-oel-page="student-list"]');
+        const results = list?.querySelector('[data-results]');
+        if (!results) return;
+        const filters = list.querySelector('[data-list-filters]');
+        const error = list.querySelector('[data-list-error]');
         let pending, timer;
         let desired = new URL(location.href);
 
         function sync(url, counts) {
-            for (const field of filters.elements) {
+            for (const field of filters?.elements || []) {
                 if (field.name) field.value = url.searchParams.get(field.name) || (field.name === 'sort' ? 'new' : '');
             }
             root.querySelectorAll('[data-view]').forEach(chip => {
                 chip.setAttribute('aria-pressed', chip.dataset.view === (url.searchParams.get('view') || 'all'));
-                if (counts) chip.querySelector('b').textContent = (counts[chip.dataset.view] || 0).toLocaleString('en-IN');
+                const badge = chip.querySelector('b');
+                if (counts && badge) badge.textContent = (counts[chip.dataset.view] || 0).toLocaleString('en-IN');
             });
         }
 
@@ -390,11 +442,12 @@
                 if (data.page !== Number(url.searchParams.get('page') || 1)) url.searchParams.set('page', data.page);
                 if (mode) history[mode](null, '', url);
                 results.innerHTML = data.html;
+                run('pagination', initPagination, results);
                 sync(url, data.counts);
-                error.hidden = true;
+                if (error) error.hidden = true;
             } catch (e) {
                 if (active.signal.aborted) return;
-                error.hidden = false;
+                if (error) error.hidden = false;
                 desired = new URL(location.href);
                 sync(desired);
             } finally {
@@ -408,7 +461,7 @@
         function apply(changes = {}, mode = 'pushState') {
             const url = new URL(desired);
             url.searchParams.delete('page');
-            for (const [key, value] of new FormData(filters)) {
+            for (const [key, value] of (filters ? new FormData(filters) : [])) {
                 if (value.trim()) url.searchParams.set(key, value.trim());
                 else url.searchParams.delete(key);
             }
@@ -417,7 +470,7 @@
         }
 
         function openStudent(row) {
-            const target = new URL(filters.action);
+            const target = new URL(filters?.action || location.pathname, location.origin);
             target.searchParams.set('student', row.dataset.student);
             target.searchParams.set('tab', row.dataset.tab);
             target.searchParams.set('back', location.href);
@@ -427,12 +480,18 @@
         window.addEventListener('pageshow', event => {
             if (event.persisted) load(new URL(location.href), null);
         });
-        filters.addEventListener('submit', event => { event.preventDefault(); apply(); });
-        filters.elements.q.addEventListener('input', () => {
-            pending?.abort();
-            clearTimeout(timer);
-            timer = setTimeout(() => apply({}, 'replaceState'), 250);
-        });
+        function initFilters(container) {
+            const form = container?.querySelector('[data-list-filters]');
+            if (!form?.elements) return;
+            form.addEventListener('submit', event => { event.preventDefault(); apply(); });
+            form.elements.q?.addEventListener('input', () => {
+                pending?.abort();
+                clearTimeout(timer);
+                timer = setTimeout(() => apply({}, 'replaceState'), 250);
+            });
+        }
+        run('filters', initFilters, list);
+        run('pagination', initPagination, results);
         root.addEventListener('change', event => {
             if (event.target.name === 'size') apply({size:event.target.value});
             else if (event.target.matches('select')) apply();
@@ -446,40 +505,47 @@
             if (el.dataset.student) openStudent(el);
             else if (el.dataset.page) apply({page:el.dataset.page});
             else if (el.dataset.view) apply({view:el.dataset.view});
-            else load(new URL(filters.action), 'pushState');
+            else load(new URL(filters?.action || location.pathname, location.origin), 'pushState');
         });
     }
 
     const money = value => new Intl.NumberFormat('en-IN', {style:'currency', currency:'INR'}).format(value);
     function paymentSummary(form, usePrice = false) {
-        const fields = form.elements;
-        const option = fields.master_service.selectedOptions[0];
+        const fields = form?.elements;
+        if (!fields?.master_service || !fields.amount || !fields.discount || !fields.paymentMode) return;
+        const option = fields.master_service.selectedOptions?.[0];
         const price = option?.dataset.price || '';
         if (usePrice && !fields.amount.dataset.manual) fields.amount.value = price;
         const amount = fields.amount.valueAsNumber || 0;
         const discount = fields.discount.valueAsNumber || 0;
         const mode = fields.paymentMode.value;
         const hint = form.querySelector('.price-hint');
-        hint.hidden = !price || !fields.amount.dataset.manual || amount === Number(price);
-        hint.querySelector('span').textContent = 'Standard price ' + money(price) + ' \u00b7';
-        form.querySelector('[data-duplicate]').hidden = option?.dataset.paid !== '1';
-        form.querySelector('[data-amount]').textContent = money(amount);
-        form.querySelector('[data-discount]').textContent = '\u2212 ' + money(discount);
-        form.querySelector('[data-total]').textContent = money((Math.round(amount * 100) - Math.round(discount * 100)) / 100);
-        form.querySelector('[data-mode]').textContent = !mode ? 'Choose a payment mode.' :
+        const label = hint?.querySelector('span');
+        if (hint) hint.hidden = !price || !fields.amount.dataset.manual || amount === Number(price);
+        if (label) label.textContent = 'Standard price ' + money(price) + ' \u00b7';
+        const warning = form.querySelector('[data-duplicate]');
+        if (warning) warning.hidden = option?.dataset.paid !== '1';
+        const amountOutput = form.querySelector('[data-amount]');
+        if (amountOutput) amountOutput.textContent = money(amount);
+        const discountOutput = form.querySelector('[data-discount]');
+        if (discountOutput) discountOutput.textContent = '\u2212 ' + money(discount);
+        const totalOutput = form.querySelector('[data-total]');
+        if (totalOutput) totalOutput.textContent = money((Math.round(amount * 100) - Math.round(discount * 100)) / 100);
+        const modeOutput = form.querySelector('[data-mode]');
+        if (modeOutput) modeOutput.textContent = !mode ? 'Choose a payment mode.' :
             mode === 'Pay later' ? 'Will be added as DUE.' : 'Will be recorded as PAID by ' + mode + '.';
     }
 
-    initStepForm();
-    root.addEventListener('reset', event => {
+    function onReset(event) {
         const form = event.target;
-        if (!form.matches('[data-add-payment-form]')) return;
+        if (!form.matches('[data-add-payment-form]') || !form.elements?.amount) return;
         delete form.elements.amount.dataset.manual;
-        form.querySelector('[data-pay-error]').hidden = true;
-        setTimeout(() => form.elements.master_service.dispatchEvent(new Event('change', {bubbles:true})), 0);
-    });
+        const error = form.querySelector('[data-pay-error]');
+        if (error) error.hidden = true;
+        setTimeout(() => form.elements.master_service?.dispatchEvent(new Event('change', {bubbles:true})), 0);
+    }
 
-    root.addEventListener('input', event => {
+    function onInput(event) {
         if (event.target.matches('[data-uni-search]')) {
             clearTimeout(uniTimer);
             uniRequest?.abort();
@@ -494,8 +560,9 @@
             else delete event.target.dataset.manual;
         }
         paymentSummary(form);
-    });
-    root.addEventListener('change', event => {
+    }
+
+    function onChange(event) {
         const target = event.target;
         if (target.matches('[data-status-select]')) {
             const wrap = casePanel.querySelector(`[data-remarks-wrap="${target.dataset.course}"]`);
@@ -541,20 +608,20 @@
             return;
         }
         if (target.matches('[data-pay-service]')) {
-            const option = target.selectedOptions[0];
+            if (!target.form) return;
+            const option = target.selectedOptions?.[0];
             paymentSummary(target.form, true);
             const needsUniversity = option?.dataset.name === 'University Application Fee';
             if (!needsUniversity) {
-                target.form.elements.selected_university.value = '';
-                target.form.elements.selected_program.value = '';
-                casePanel.querySelector('#psvcprog').value = '';
+                target.form.querySelectorAll('[data-pay-university], [data-pay-program], #psvcprog')
+                    .forEach(field => { field.value = ''; });
             }
             casePanel.querySelector('[data-pay-university-field]')?.toggleAttribute('hidden', !needsUniversity);
             casePanel.querySelector('[data-pay-program-field]')?.toggleAttribute('hidden', !needsUniversity);
             return;
         }
         if (target.matches('[data-pay-university]')) {
-            const option = target.selectedOptions[0];
+            const option = target.selectedOptions?.[0];
             const programField = casePanel.querySelector('#psvcprog');
             const programInput = casePanel.querySelector('[data-pay-program]');
             if (programField) programField.value = option?.dataset.programName || '';
@@ -562,8 +629,9 @@
             return;
         }
         if (target.closest('[data-add-payment-form]')) paymentSummary(target.form);
-    });
-    root.addEventListener('submit', event => {
+    }
+
+    function onSubmit(event) {
         if (event.target.matches('[data-journey-form]')) {
             event.preventDefault();
             saveJourneyStep(event.target);
@@ -572,13 +640,13 @@
         if (event.target.matches('[data-add-payment-form]')) {
             event.preventDefault();
             addPayment(event.target);
-            return;
         }
+    }
 
-    });
-    root.addEventListener('click', event => {
+    function onClick(event) {
         if (event.target.closest('[data-standard]')) {
             const form = event.target.closest('form');
+            if (!form?.elements?.amount) return;
             delete form.elements.amount.dataset.manual;
             paymentSummary(form, true);
             return;
@@ -588,7 +656,8 @@
             addUniversityChip(pickUni.dataset.pickUni, pickUni.dataset.name);
             const field = pickUni.closest('.fld');
             if (field) {
-                field.querySelector('[data-uni-search]').value = '';
+                const search = field.querySelector('[data-uni-search]');
+                if (search) search.value = '';
                 const results = field.querySelector('[data-uni-results]');
                 if (results) { results.hidden = true; results.innerHTML = ''; }
             }
@@ -648,5 +717,20 @@
             url.searchParams.set('step', target.dataset.caseStep);
         }
         loadCase(url);
-    });
+    }
+
+    function initStudent(container) {
+        const panel = container?.querySelector('[data-oel-page="student-show"] [data-case-panel]');
+        if (!panel) return;
+        // The panel survives tab swaps. Its child controls do not.
+        panel.addEventListener('reset', onReset);
+        panel.addEventListener('input', onInput);
+        panel.addEventListener('change', onChange);
+        panel.addEventListener('submit', onSubmit);
+        panel.addEventListener('click', onClick);
+        run('tab', initTab, panel);
+    }
+
+    if (page === 'student-list') run(page, initList, document);
+    if (page === 'student-show') run(page, initStudent, document);
 })();
