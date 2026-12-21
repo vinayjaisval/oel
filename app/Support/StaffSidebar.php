@@ -24,6 +24,14 @@ final class StaffSidebar
         'Settings' => ['other-master-data' => 'sliders', 'admin-management' => 'shield'],
     ];
 
+    private const STUDENT_SECTIONS = [
+        'My space' => [
+            'dashboard' => 'dash', 'applied-program' => 'file',
+            'my-profile' => 'user', 'edit-profile' => 'edit',
+        ],
+        'Tools' => ['check-eligibility' => 'check', 'admin-apply-oel-360' => 'globe'],
+    ];
+
     private const STUDENT_PERMISSIONS = [
         'my_profile.view', 'applied_program.view', 'oel_apply.view',
         'apply_program.view', 'my_profile.update', 'message_lead.view',
@@ -81,9 +89,11 @@ final class StaffSidebar
     public static function sections(User $user, array $menu): array
     {
         $student = $user->hasRole('student');
+        $studentOnly = $student && $user->roles->count() === 1;
+        $layout = $studentOnly ? self::STUDENT_SECTIONS : self::SECTIONS;
         $items = collect($menu)->keyBy(fn ($item) => trim($item->slug));
         $sections = [];
-        foreach (self::SECTIONS as $title => $icons) {
+        foreach ($layout as $title => $icons) {
             foreach ($icons as $slug => $icon) {
                 $item = $items->get($slug);
                 if (!$item || (!$student && in_array($item->permission, self::STUDENT_PERMISSIONS, true))) {
@@ -104,12 +114,13 @@ final class StaffSidebar
 
                 $label = $slug === 'admin-management' && !$user->hasRole('Administrator')
                     ? 'User-Management' : trim($item->name);
+                if ($slug === 'admin-apply-oel-360') $label = 'OEL 360';
                 $active = $children ? in_array(true, array_column($children, 'active'), true) : self::active($item->url);
                 $sections[$title][$slug] = compact('item', 'label', 'icon', 'children', 'active');
             }
         }
         if (session()->has('admin_user')) {
-            $sections['Settings']['revert'] = [
+            $sections[$studentOnly ? 'Admin view' : 'Settings']['revert'] = [
                 'item' => (object) ['url' => route('revert_to_admin')], 'label' => 'Revert to Admin',
                 'icon' => 'revert', 'children' => [], 'active' => false,
             ];
