@@ -112,8 +112,10 @@ class ProgramController extends Controller
 
         $program = $query->latest()->orderByDesc('id')->paginate($size);
 
+        // Drop Blade indentation between tags on the 100-row page.
+        $html = view('admin.program.program-table', compact('program', 'tab'))->render();
         return response()->json([
-            'html' => view('admin.program.program-table', compact('program', 'tab'))->render(),
+            'html' => preg_replace('/>\s+</', '><', $html),
             'stats' => $stats,
             'lastPage' => $program->lastPage(),
         ]);
@@ -149,7 +151,6 @@ class ProgramController extends Controller
     public function approve_program(Request $request)
     {
         return redirect()->route('manage-program', ['tab' => 'pending'] + $request->query());
-
     }
 
 
@@ -1460,7 +1461,6 @@ public function total_applied_program(Request $request)
     public function update_program_month(Request $request)
     {
         return redirect()->route('manage-program', ['tab' => 'update'] + $request->query());
-
     }
   
     public function toggleApproval(Request $request)
