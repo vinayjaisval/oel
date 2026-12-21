@@ -2469,34 +2469,37 @@ class LeadsManageCotroller extends Controller
             abort_unless($id && ($inWorkspace || $inReady), 404);
             $request->validate(['program_ids' => 'required|array', 'program_ids.*' => 'integer']);
 
-            $payload = $request->all();
-            DB::transaction(function () use ($id, $user_id, $payload) {
-                // Serialize changes even when the first journey row has yet to be created.
-                Student::query()->lockForUpdate()->findOrFail($id);
-                $journeys = DB::table('tbl_three_sixtee')->where('sba_id', $id);
-                $current = (clone $journeys)->orderByDesc('id')->first();
-                $values = [
+            $status = DB::table('tbl_three_sixtee')
+                ->where('sba_id', $id)
+                ->first();
+
+            $previous = json_decode($status->application ?? '{}', true) ?: [];
+            $statuses = static fn ($data) => array_filter($data,
+                static fn ($key) => str_ends_with($key, '_application_status'), ARRAY_FILTER_USE_KEY);
+            $notice = $statuses($previous) == $statuses($request->all()) ? [] : [
+                'notification_application_version' => (string) \Illuminate\Support\Str::uuid(),
+                'notification_application_at' => now(),
+            ];
+            if ($status == NULL) {
+                DB::table('tbl_three_sixtee')->insert($notice + [
                     'sba_id' => $id,
                     'user_id' => $user_id,
-                    'application' => json_encode($payload),
-                    'remarks' => json_encode($payload),
-                    'selected_program' => implode(',', $payload['program_ids']),
-                ];
-
-                $next = $this->applicationStatuses($payload);
-                $previous = $this->applicationStatuses((array) json_decode($current?->application ?? '{}', true));
-                if ($next !== $previous) {
-                    $values += [
-                        'notification_application_version' => (string) Str::uuid(),
-                        'notification_application_at' => now(),
-                    ];
-                }
-                if ($current) {
-                    $journeys->update($values);
-                } else {
-                    $journeys->insert($values + ['mail_sent' => 0]);
-                }
-            }, 3);
+                    'application' => json_encode($request->all()),
+                    'remarks' => json_encode($request->all()),
+                    'selected_program' => implode(',', $request->program_ids),
+                    'mail_sent' => 0 // 👈 NEW
+                ]);
+            } else {
+                DB::table('tbl_three_sixtee')
+                    ->Where('sba_id', $id)
+                    ->update($notice + [
+                        'sba_id' => $id,
+                        'user_id' => $user_id,
+                        'application' => json_encode($request->all()),
+                        'remarks' =>  json_encode($request->all()),
+                        'selected_program' => implode(',', $request->program_ids)
+                    ]);
+            }
 
             $student = StudentByAgent::where('student_user_id', $request->sba_id)
                 ->select('email', 'name')->first();
@@ -3164,10 +3167,53 @@ class LeadsManageCotroller extends Controller
 
     public function allocate_franchise(Request $request)
     {
-        $user = $request->user();
-        $isAdmin = $user->hasRole('Administrator');
-        if (!$isAdmin && !$user->hasRole('agent')) {
-            return response()->json(['status' => false, 'message' => 'You cannot assign leads.'], 403);
+        $users = Auth::user();
+        if (!empty($request->leadIds)) {
+            // $std_by_id = DB::table('student_by_agent')->whereIn('id', $request->leadIds)->whereNotNull('zip')->get();
+            // if ($std_by_id->isEmpty()) {
+            //     $data = ['status' => false, 'message' => "You can not assign without Pincode ! "];
+            //     return response()->json($data);
+            // }else{
+            $user = User::where('id', $request->agentId)->select('id', 'added_by')->first();
+            //dd($user);
+            if ($users->hasRole('Administrator')) {
+                StudentByAgent::whereIn('id', $request->leadIds)->update(StudentByAgent::assignmentNotificationStamp() + [
+                    'added_by_agent_id' => $request->agentId,
+                    'assigned_to' => $request->agentId,
+                ]);
+                $franchise_user = User::find($request->agentId);
+                $count = count($request->leadIds);
+                // if ($franchise_user) {
+                //     $data = [
+                //         'user_id' => $franchise_user->name,
+                //         'message' => " . $count . A Lead has been assigned to you",
+                //     ];
+                //     Mail::to($franchise_user->email)->send(new assignLeadsMail($data));
+                // }
+
+                $data = ['status' => true, 'message' => "Admin  Assigned  to Franchise Successfully ! " . $count . " leads has been assigned to $franchise_user->name"];
+            } else if ($users->hasRole('agent')) {
+                StudentByAgent::whereIn('id', $request->leadIds)->update(StudentByAgent::assignmentNotificationStamp() + [
+                    'assigned_to' => $request->agentId,
+                ]);
+                $franchise_user = User::find($request->agentId);
+                $count = count($request->leadIds);
+
+                // if ($franchise_user) {
+                //     $data = [
+                //         'user_id' => $franchise_user->name,
+                //         'message' => "  . $count . A Lead has been assigned to you",
+                //     ];
+                //     Mail::to($franchise_user->email)->send(new assignLeadsMail($data));
+                // }
+
+                $data = ['status' => true, 'message' => "Franchies Assigned to Successfully ! " . $count . " leads has been assigned to $franchise_user->name"];
+            } else {
+                $data = ['status' => false, 'message' => "Something Went Wrong !"];
+            }
+            // }
+        } else {
+            $data = ['status' => false, 'message' => "Please Select leads"];
         }
 
         $validator = Validator::make($request->all(), [

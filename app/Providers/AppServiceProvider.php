@@ -10,7 +10,6 @@ use Carbon\Carbon;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\View;
 use Illuminate\Pagination\Paginator;
-use App\Models\Booking;
 use App\Models\Country;
 use App\Models\OnlineCountry;
 
@@ -49,7 +48,6 @@ class AppServiceProvider extends ServiceProvider {
         //     \URL::forceScheme('https');
         // }
          View::share('online_country', OnlineCountry::all());
-         View::share('todayMeetingCount', Booking::todayMeetingCount());
     }
 
 }

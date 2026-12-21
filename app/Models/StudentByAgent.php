@@ -82,14 +82,6 @@ class StudentByAgent extends Model
     return $this->hasOne(LeadStatusQuality::class, 'student_id', 'id');
 }
 
-    /**
-     * Single source of truth for "which leads can $user see", replacing the three
-     * near-duplicate role branches previously in LeadsManageCotroller::leadsDashboard(),
-     * filterLeads(), and fetch_leads(). Matches filterLeads()'s definition, which is the
-     * most complete of the three (see Step-1 report: the old leadsDashboard() total for
-     * Digital Marketing omitted the facebook/UK-landing source leads that filterLeads()
-     * and the list page always included).
-     */
     public function scopeVisibleTo($query, User $user)
     {
         if ($user->hasRole('Administrator')) {

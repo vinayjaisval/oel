@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\StudentByAgent;
 use App\Models\University;
 use App\Models\User;
-use App\Support\AppliedProgramQuery;
+use App\Models\Student;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -15,16 +15,30 @@ class NotificationCenterController extends Controller
 {
     public function index()
     {
-        return view('admin.notifications.index');
+        $items = $this->feedQuery(auth()->user())->orderByDesc('activity.occurred_at')
+            ->orderBy('activity.kind')->orderByDesc('activity.source_id')
+            ->simplePaginate(20, ['activity.*', 'receipt.read_at'])
+            ->through(fn ($item) => $this->present($item));
+
+        return view('admin.notifications.index', compact('items'));
+    }
+
+    public function unread(User $user): int
+    {
+        return $this->feedQuery($user)->whereNull('receipt.read_at')->count();
     }
 
     public function feed(Request $request)
     {
         $query = $this->feedQuery($request->user());
         $count = (clone $query)->whereNull('receipt.read_at')->count();
-        if ($request->boolean('count_only')) {
-            return response()->json(['unread' => $count])->header('Cache-Control', 'private, no-store');
-        }
+        $kinds = match ($request->query('tab')) {
+            'lead' => ['assignment', 'unassigned', 'team', 'followup', 'new-lead'],
+            'pay' => ['payment', 'failed', 'bounced', 'student-payment', 'student-failed', 'student-bounced'],
+            'doc' => ['document'],
+            default => [],
+        };
+        if ($kinds) $query->whereIn('activity.kind', $kinds);
 
         $items = $query->when($request->boolean('unread'), fn ($query) => $query->whereNull('receipt.read_at'))
             ->orderByDesc('activity.occurred_at')->orderByDesc('activity.source_id')->orderBy('activity.kind')
@@ -69,14 +83,20 @@ class NotificationCenterController extends Controller
 
         $destination = match ($kind) {
             'university' => route('universities.index', ['tab' => 'unapproved']),
-            'payment' => route('manage-lead', ['id' => $item->record_id, 'tab' => 'payments']),
+            'program-update' => route('updation-program'),
+            'university-update' => route('update-university'),
+            'new-lead' => route('leads-filter', ['lead_status' => 1]),
+            'student-payment', 'student-failed', 'student-bounced' => $request->user()->hasRole('student')
+                ? route('student-profile') : route('student-list', ['email' => $item->context]),
+            'document' => $request->user()->hasRole('student') ? route('student-edit') : route('student-list'),
+            'failed', 'bounced', 'payment' => route('manage-lead', ['id' => $item->record_id, 'tab' => 'payments']),
             'student-app', 'student-status' => route('applied-program'),
             'case-app' => route('student-list', ['view' => 'all', 'student' => $item->record_id, 'tab' => 'applications']),
             'case-queue', 'case-status' => route('student-list', ['view' => 'all', 'student' => $item->record_id]),
             default => route('manage-lead', ['id' => $item->record_id]),
         };
 
-        return response()->json(['destination' => $destination]);
+        return $request->expectsJson() ? response()->json(['destination' => $destination]) : redirect()->to($destination);
     }
 
     private function feedQuery(User $user): Builder
@@ -104,6 +124,20 @@ class NotificationCenterController extends Controller
                 "CASE WHEN assigned_to IS NULL THEN 'unassigned' WHEN assigned_to = ? THEN 'assignment' ELSE 'team' END",
                 'id', 'notification_assignment_version', 'id', 'name', 'notification_assignment_at', [$user->id]));
 
+            // Existing leads may predate the assignment version column.
+            $legacy = (clone $leads)->whereNull('notification_assignment_version')
+                ->where('lead_status', 1)->whereDate('updated_at', '<=', today());
+            $activity->unionAll($this->selectActivity($legacy, "'new-lead'", 'id',
+                "COALESCE(assigned_to, 0)", 'id', 'name', 'updated_at'));
+
+            $failed = (clone $leads)->join('payments_link as link', 'link.user_id', '=', 'student_by_agent.id')
+                ->whereColumn('link.email', 'student_by_agent.email')
+                ->whereIn('link.link_status', ['failed', 'bounced'])
+                ->whereRaw('COALESCE(link.updated_at, link.created_at) >= ?', [$since]);
+            $activity->unionAll($this->selectActivity($failed, 'link.link_status', 'link.id',
+                'COALESCE(link.updated_at, link.created_at)', 'student_by_agent.id', 'student_by_agent.name',
+                'COALESCE(link.updated_at, link.created_at)'));
+
             $followUps = (clone $leads)
                 ->join('user_follow_up as followup', 'followup.student_id', '=', 'student_by_agent.id')
                 ->where('followup.user_id', $user->id)
@@ -127,6 +161,21 @@ class NotificationCenterController extends Controller
                 'student_by_agent.id', 'student_by_agent.name', 'MIN(payment.created_at)'));
         }
 
+        foreach ([
+            ['program', 'program-update', 'manage_program.manage_program_view'],
+            ['universities', 'university-update', 'updation_manage_university.updation_manage_university_view'],
+        ] as [$table, $kind, $permission]) {
+            if (!$user->can($permission) || $user->hasRole(['agent', 'student'])) continue;
+            $stale = DB::table($table)->whereDate('updated_at', '<', now()->subMonths(3));
+            if (!$user->hasRole(['Administrator', 'Data oprator', 'data operator', 'Sub Data-Operator'])) {
+                $stale->where('user_id', $user->id);
+            }
+            // Keep maintenance counts as two alerts instead of thousands of individual receipts.
+            $summary = $stale->selectRaw('COUNT(*) AS total, MAX(updated_at) AS latest')->havingRaw('COUNT(*) > 0');
+            $activity->unionAll($this->selectActivity(DB::query()->fromSub($summary, 'maintenance'),
+                '?', '0', "CONCAT(total, '-', latest)", '0', 'total', 'latest', [$kind]));
+        }
+
         if ($user->can('un_approve_university.un_approve_university_view')) {
             $universities = University::query()->toBase()->where('is_draft', 0)->where('created_at', '>=', $since)
                 ->where(fn ($query) => $query->whereNull('is_approved')->orWhere('is_approved', 0))
@@ -142,17 +191,41 @@ class NotificationCenterController extends Controller
                 $activity->unionAll($this->applicationUpdates($studentIds, 'student-status', $since));
             }
         } elseif ($user->can('student.view')) {
-            [$workspace] = app(StudentController::class)->workspaceAllQuery(new Request(), true);
-            $studentIds = $workspace->reorder()->select('student.user_id')->toBase();
+            $studentIds = Student::visibleTo($user)->select('student.user_id')->toBase();
             if ($user->hasRole(['Application Punching', 'visa']) && !$user->hasRole('Administrator')) {
                 $activity->unionAll($this->applications($studentIds, 'case-queue', $since));
             } elseif ($user->can('application.view')) {
-                // For these roles workspaceAllQuery already applies the applications tab's owner scope.
                 $activity->unionAll($this->applications($studentIds, 'case-app', $since));
             }
             if ($user->can('application_status.view')) {
                 $activity->unionAll($this->applicationUpdates($studentIds, 'case-status', $since));
             }
+        }
+
+        if (isset($studentIds)) {
+            // Student payment links use a user ID. Lead payment links use a lead ID.
+            $links = DB::table('payments_link as link')->join('student as owner', 'owner.user_id', '=', 'link.user_id')
+                ->whereColumn('owner.email', 'link.email')->whereIn('owner.user_id', $studentIds);
+            if (isset($leads)) {
+                $links->addWhereExistsQuery((clone $leads)->whereColumn('student_by_agent.id', 'link.user_id')
+                    ->whereColumn('student_by_agent.email', 'link.email')->selectRaw('1'), 'and', true);
+            }
+            $failed = (clone $links)->whereIn('link.link_status', ['failed', 'bounced'])
+                ->whereRaw('COALESCE(link.updated_at, link.created_at) >= ?', [$since]);
+            $activity->unionAll($this->selectActivity($failed,
+                "CASE WHEN link.link_status = 'failed' THEN 'student-failed' ELSE 'student-bounced' END",
+                'link.id', 'COALESCE(link.updated_at, link.created_at)', 'owner.user_id', 'owner.email',
+                'COALESCE(link.updated_at, link.created_at)'));
+            $paid = $links->join('payments as payment', 'payment.fallowp_unique_id', '=', 'link.fallowp_unique_id')
+                ->where('payment.payment_status', 'success')->where('payment.created_at', '>=', $since)
+                ->groupBy('link.id', 'owner.user_id', 'owner.email');
+            $activity->unionAll($this->selectActivity($paid, "'student-payment'", 'link.id', "'1'",
+                'owner.user_id', 'owner.email', 'MIN(payment.created_at)'));
+
+            $documents = DB::table('student_documents as doc')->join('users', 'users.id', '=', 'doc.student_id')
+                ->whereIn('doc.student_id', $studentIds)->whereRaw('COALESCE(doc.updated_at, doc.created_at) >= ?', [$since]);
+            $activity->unionAll($this->selectActivity($documents, "'document'", 'doc.id',
+                'COALESCE(doc.updated_at, doc.created_at)', 'doc.student_id', 'users.name', 'COALESCE(doc.updated_at, doc.created_at)'));
         }
 
         return DB::query()->fromSub($activity, 'activity')
@@ -169,7 +242,7 @@ class NotificationCenterController extends Controller
         $applications = DB::table('payments_link')
             ->join('users', 'users.id', '=', 'payments_link.user_id')
             ->whereIn('payments_link.user_id', $studentIds)
-            ->whereIn('payments_link.payment_type_remarks', AppliedProgramQuery::PAYMENT_TYPES)
+            ->whereIn('payments_link.payment_type_remarks', ['applied_program', 'applied_program_pay_later'])
             ->where('payments_link.created_at', '>=', $since)
             // The applications list needs the matching lead and payment details. The feed only needs eligibility.
             ->whereExists(function ($query) {
@@ -223,11 +296,17 @@ class NotificationCenterController extends Controller
     {
         $time = Carbon::parse($item->occurred_at);
         [$title, $action, $icon] = match ($item->kind) {
+            'program-update' => ['Programs needing updates', 'Open programs', 'layers'],
+            'university-update' => ['Universities needing updates', 'Open universities', 'uni'],
+            'document' => ['Document uploaded', 'Open documents', 'file'],
+            'student-failed', 'failed' => ['Payment link failed', 'Open lead', 'wallet'],
+            'student-bounced', 'bounced' => ['Payment link bounced', 'Open lead', 'wallet'],
+            'new-lead' => ['New lead', 'Open leads', 'leads'],
             'unassigned' => ['New lead to assign', 'Open lead', 'user-plus'],
             'assignment' => ['Lead assigned to you', 'Open lead', 'user'],
             'team' => ['Lead assigned to your team', 'Open lead', 'users'],
             'followup' => [$time->isToday() ? 'Follow-up due today' : 'Follow-up overdue', 'Open lead', 'calendar-days'],
-            'payment' => ['Payment recorded', 'View payment', 'credit-card'],
+            'student-payment', 'payment' => ['Payment recorded', 'View payment', 'credit-card'],
             'university' => ['University needs review', 'Open review queue', 'building-columns'],
             'student-app' => ['Application submitted', 'View applications', 'file-lines'],
             'case-app' => ['New application submitted', 'Open case', 'file-lines'],
@@ -237,7 +316,7 @@ class NotificationCenterController extends Controller
         };
 
         return [
-            'title' => $title, 'context' => $item->context, 'action' => $action, 'icon' => $icon,
+            'kind' => $item->kind, 'title' => $title, 'context' => $item->context, 'action' => $action, 'icon' => $icon,
             'timestamp' => $time->toIso8601String(),
             'time_label' => $time->isToday() ? $time->format('g:i A') : $time->format('M j, Y, g:i A'),
             'group' => $time->isToday() ? 'Today' : 'Earlier', 'unread' => $item->read_at === null,
