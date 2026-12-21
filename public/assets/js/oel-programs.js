@@ -38,15 +38,19 @@
         const tab = query.get('tab') || 'all';
         const approval = query.get('approve_status') || '';
         for (const input of form.elements) input.value = query.get(input.name) || '';
+        const reviewing = tab === 'rejected';
+        find('#rsnF').hidden = !reviewing;
+        find('#apF').hidden = reviewing;
+        form.elements.reason.disabled = !reviewing;
         form.elements.approve_status.disabled = tab !== 'all';
-        find('#fNote').textContent = tab === 'all' ? '' : 'Approval filter is not used on this tab.';
+        find('#fNote').textContent = tab === 'all' || reviewing ? '' : 'Approval filter is not used on this tab.';
         const count = Array.from(form.elements).filter(el => el.value && !el.disabled).length;
         find('#fCount').textContent = ' (' + count + ')';
         root.querySelectorAll('.tab').forEach(el => el.setAttribute('aria-selected', el.dataset.tab === tab));
         root.querySelectorAll('.stat').forEach(el => el.setAttribute('aria-pressed',
             el.dataset.tab === tab && (tab !== 'all' || el.dataset.ap === approval)));
         if (stats) {
-            for (const [key, ids] of Object.entries({total:['sTot','tAll'], approved:['sApp'], pending:['sPen','tPen'], update:['sUpd','tUpd']})) {
+            for (const [key, ids] of Object.entries({total:['sTot','tAll'], approved:['sApp'], pending:['sPen','tPen'], update:['sUpd','tUpd'], rejected:['tRej']})) {
                 for (const id of ids) find('#' + id).textContent = stats[key].toLocaleString('en-US');
             }
         }
@@ -56,9 +60,10 @@
         controller?.abort();
         controller = new AbortController();
         const {signal} = controller;
-        if (!['pending','update'].includes(query.get('tab'))) query.delete('tab');
+        if (!['pending','update','rejected'].includes(query.get('tab'))) query.delete('tab');
         if (query.has('tab')) query.delete('approve_status');
         if (!(Number(query.get('page')) > 1)) query.delete('page');
+        if (query.get('tab') !== 'rejected') query.delete('reason');
         const url = new URL(root.dataset.url);
         url.search = query;
         results.setAttribute('aria-busy', 'true');
@@ -73,7 +78,7 @@
             history[mode](null, '', url);
             sync(query, data.stats);
             results.innerHTML = data.html;
-            if (query.get('tab') !== 'update') {
+            if (!['update','rejected'].includes(query.get('tab'))) {
                 results.querySelectorAll('tr[data-id]').forEach(row => {
                     const actions = find('#actions').content.cloneNode(true);
                     actions.querySelectorAll('a').forEach(link => link.href = link.href.replace('/ROW', '/' + row.dataset.id));
@@ -118,21 +123,17 @@
         load(query);
     };
 
-    async function change(id, status, reason, undoing = false) {
+    async function change(id, status, details = {}) {
         if (saving) return;
         saving = true;
         find('#programToast').classList.remove('show');
-        const body = new URLSearchParams({id, status});
-        if (reason) {
-            body.set('action', 'reject');
-            body.set('rejection_reason', reason);
-        }
+        const body = new URLSearchParams({id, status, ...details});
         try {
-            const {previous} = await request(root.dataset.toggleUrl, {method:'POST', body});
+            const {undo} = await request(root.dataset.toggleUrl, {method:'POST', body});
             await load(params(), 'replaceState');
-            const message = reason ? 'Program rejected' : status ? 'Program approved' : 'Approval withdrawn';
-            toast(undoing ? 'Change undone' : message, undoing ? null :
-                () => change(id, previous.status, previous.rejection_reason, true));
+            const message = details.action === 'reason' ? 'Reason changed' :
+                details.action === 'reject' ? 'Program rejected' : status ? 'Program approved' : 'Approval withdrawn';
+            toast(details.undo ? 'Change undone' : message, undo ? () => change(id, 1 - status, {undo}) : null);
         } catch (error) {
             toast(error.message);
         } finally {
@@ -142,9 +143,12 @@
 
     reject.querySelector('form').onsubmit = event => {
         event.preventDefault();
-        const reason = [find('#rejR').value, find('#rejN').value.trim()].filter(Boolean).join(' — ');
         reject.close();
-        change(reject.dataset.id, 0, reason);
+        change(reject.dataset.id, 0, {
+            action: reject.dataset.action,
+            rejection_reason: find('#rejR').value,
+            rejection_note: find('#rejN').value.trim()
+        });
     };
 
     async function openCommission(id) {
@@ -201,8 +205,16 @@
             const row = button.closest('tr');
             const id = row.dataset.id;
             if (act === 'commission') return openCommission(id);
-            if (act === 'reject') {
+            if (act === 'reject' || act === 'reason') {
+                const editing = act === 'reason';
+                reject.dataset.action = act;
+                find('#rejT').textContent = editing ? 'Change reason' : 'Reject program';
+                reject.querySelector('.bad').textContent = editing ? 'Save changes' : 'Reject';
                 reject.querySelector('form').reset();
+                if (editing) {
+                    find('#rejR').value = row.querySelector('.rsn b').textContent;
+                    find('#rejN').value = row.querySelector('.rsn p')?.textContent ?? '';
+                }
                 reject.dataset.id = id;
                 find('#rejSub').textContent = row.querySelector('.pn').textContent + ' · ' + row.querySelector('.un').textContent;
                 reject.showModal();

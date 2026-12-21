@@ -42,7 +42,12 @@
     <form class="fg" id="ff" autocomplete="off">
       <label>Program name<input name="program_name" placeholder="e.g. MBA"></label>
       <label>University name<input name="univerisity_name" placeholder="e.g. FOM Hochschule"></label>
-      <label>Approval<select name="approve_status"><option value="">All</option><option value="approve">Approved</option><option value="unapprove">Unapproved</option><option value="rejected">Rejected</option><option value="unapprove_including_null">Unapproved (including unset)</option></select></label>
+      <label id="rsnF" hidden>Reject reason<select name="reason" disabled><option value="">All reasons</option>
+        @foreach (\App\Models\Program::REASONS as $reason)
+          <option>{{ $reason }}</option>
+        @endforeach
+      </select></label>
+      <label id="apF">Approval<select name="approve_status"><option value="">All</option><option value="approve">Approved</option><option value="unapprove">Unapproved</option><option value="rejected">Rejected</option><option value="unapprove_including_null">Unapproved (including unset)</option></select></label>
       <label>Added by<select name="user_id"><option value="">All users</option>
         @foreach ($users as $user)
           <option value="{{ $user->id }}">{{ $user->name }}</option>
@@ -58,6 +63,7 @@
     <button class="tab" role="tab" data-tab="all">All programs <span class="n" id="tAll">{{ number_format($stats['total']) }}</span></button>
     <button class="tab" role="tab" data-tab="pending">Pending approval <span class="n w" id="tPen">{{ number_format($stats['pending']) }}</span></button>
     <button class="tab" role="tab" data-tab="update">Needs update <span class="n w" id="tUpd">{{ number_format($stats['update']) }}</span></button>
+    <button class="tab" role="tab" data-tab="rejected">Rejected <span class="n r" id="tRej">{{ number_format($stats['rejected']) }}</span></button>
   </div>
 
   <div class="card" id="results" aria-live="polite">Loading programs&hellip;</div>
@@ -75,7 +81,9 @@
     <h3 id="rejT">Reject program</h3>
     <p id="rejSub"></p>
     <div class="fld"><label for="rejR">Reason *</label>
-      <select id="rejR" required><option value="">Choose a reason</option><option>Duplicate program</option><option>Wrong university</option><option>Missing fees / intake</option><option>Program discontinued</option><option>Other</option></select></div>
+      <select id="rejR" required><option value="">Choose a reason</option>@foreach (\App\Models\Program::REASONS as $reason)
+          <option>{{ $reason }}</option>
+        @endforeach</select></div>
     <div class="fld"><label for="rejN">Note (optional)</label><textarea id="rejN" maxlength="950"></textarea></div>
       <div class="mf"><button type="button" class="btn" data-close>Cancel</button><button class="btn bad">Reject</button></div>
     </form>
