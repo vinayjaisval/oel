@@ -2624,8 +2624,15 @@ class LeadsManageCotroller extends Controller
                 ->where('sba_id', $id)
                 ->first();
 
+            $previous = json_decode($status->application ?? '{}', true) ?: [];
+            $statuses = static fn ($data) => array_filter($data,
+                static fn ($key) => str_ends_with($key, '_application_status'), ARRAY_FILTER_USE_KEY);
+            $notice = $statuses($previous) == $statuses($request->all()) ? [] : [
+                'notification_application_version' => (string) \Illuminate\Support\Str::uuid(),
+                'notification_application_at' => now(),
+            ];
             if ($status == NULL) {
-                DB::table('tbl_three_sixtee')->insert([
+                DB::table('tbl_three_sixtee')->insert($notice + [
                     'sba_id' => $id,
                     'user_id' => $user_id,
                     'application' => json_encode($request->all()),
@@ -2636,7 +2643,7 @@ class LeadsManageCotroller extends Controller
             } else {
                 DB::table('tbl_three_sixtee')
                     ->Where('sba_id', $id)
-                    ->update([
+                    ->update($notice + [
                         'sba_id' => $id,
                         'user_id' => $user_id,
                         'application' => json_encode($request->all()),
@@ -3362,7 +3369,7 @@ class LeadsManageCotroller extends Controller
             $user = User::where('id', $request->agentId)->select('id', 'added_by')->first();
             //dd($user);
             if ($users->hasRole('Administrator')) {
-                StudentByAgent::whereIn('id', $request->leadIds)->update([
+                StudentByAgent::whereIn('id', $request->leadIds)->update(StudentByAgent::assignmentNotificationStamp() + [
                     'added_by_agent_id' => $request->agentId,
                     'assigned_to' => $request->agentId,
                 ]);
@@ -3378,7 +3385,7 @@ class LeadsManageCotroller extends Controller
 
                 $data = ['status' => true, 'message' => "Admin  Assigned  to Franchise Successfully ! " . $count . " leads has been assigned to $franchise_user->name"];
             } else if ($users->hasRole('agent')) {
-                StudentByAgent::whereIn('id', $request->leadIds)->update([
+                StudentByAgent::whereIn('id', $request->leadIds)->update(StudentByAgent::assignmentNotificationStamp() + [
                     'assigned_to' => $request->agentId,
                 ]);
                 $franchise_user = User::find($request->agentId);

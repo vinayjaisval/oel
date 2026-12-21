@@ -176,6 +176,12 @@ Route::get('check-eligibility', [FrontendController::class, 'check_eligibility']
 
         Route::patch('/profile', [ProfileController::class, 'update'])->name('profile.update');
         Route::delete('/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
+        Route::prefix('admin/notifications')->name('notification-center.')->controller(\App\Http\Controllers\NotificationCenterController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('/feed', 'feed')->name('feed');
+            Route::post('/read-all', 'readAll')->name('read-all');
+            Route::post('/{kind}/{source}/{version}/open', 'open')->whereNumber('source')->name('open');
+        });
         Route::prefix('admin-management')->group(function () {
             Route::get('/revert-to-admin', [UserController::class, 'revertToAdmin'])->name('revert_to_admin');
             Route::get('/impersonate/{user}', [UserController::class, 'impersonate'])->name('impersonate');
@@ -195,6 +201,9 @@ Route::get('check-eligibility', [FrontendController::class, 'check_eligibility']
             Route::get('/roles-permissions/delete/{id}', [RolesController::class, 'destroy'])->name('roles-permissions.delete');
         });
         Route::prefix('admin')->group(function () {
+            Route::get('header-search', \App\Http\Controllers\HeaderSearchController::class)
+                ->middleware('role:Administrator|agent|sub_agent|visa|Data oprator|Digital Marketing|Application Punching|Sub Admin|Sub Data-Operator')
+                ->name('header.search');
             Route::get('leads-dashboard', [LeadsManageCotroller::class, 'leadsDashboard']);
             Route::get('add-leads', [LeadsManageCotroller::class, 'create_new_lead'])->name('admin.create_new_lead');
             Route::post('add-leadData-tab', [LeadsManageCotroller::class, 'add_lead_data'])->name('add-leadData-tab');
