@@ -18,6 +18,7 @@ $frenchise = DB::table('agents')->where('email',$user->email)->first();
 <ul class="menu-sub ">
     @if (isset($menu))
         @foreach ($menu as $submenu)
+            @continue(in_array(trim($submenu->url ?? '', '/'), ['admin/approve-program', 'admin/updation-program', 'admin/update-program'], true))
             @if (isset($submenu->name))
                 @if (auth()->user()->can($submenu->permission))
                     <li class="menu-item ">
