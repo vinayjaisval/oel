@@ -41,16 +41,20 @@ class Booking extends Model
         ->get();
 }
 
-public static function todayMeetingCount($timezone = 'Asia/Kolkata')
-{
-    $query = self::whereDate('date', Carbon::today($timezone))
-        ->where('status', '!=', 'cancelled');
-
-    // Non-admin only own counts
-    if (auth()->check() && auth()->user()->role != 'Administrator') {
-        $query->where('counselor_id', auth()->id());
+    public function scopeVisibleTo($query, User $user)
+    {
+        return $query->when(!in_array((int) $user->id, [1, 16], true),
+            fn ($bookings) => $bookings->where('counselor_id', $user->id));
     }
 
-    return $query->count();
-}
+    public static function scheduledToday(User $user, $timezone = 'Asia/Kolkata')
+    {
+        return self::visibleTo($user)->whereDate('date', Carbon::today($timezone))
+            ->where('status', '!=', 'cancelled');
+    }
+
+    public static function todayMeetingCount($timezone = 'Asia/Kolkata')
+    {
+        return self::scheduledToday(auth()->user(), $timezone)->count();
+    }
 }

@@ -86,6 +86,26 @@ final class StaffSidebar
         return request()->routeIs(...$patterns) || request()->is($path);
     }
 
+    public static function heading(array $sections): array
+    {
+        foreach ($sections as $section => $items) {
+            foreach ($items as $item) {
+                if (!$item['active']) continue;
+                foreach ($item['children'] as $child) {
+                    if ($child['active']) return [$section, trim($child['link']->name)];
+                }
+                return [$section, $item['label']];
+            }
+        }
+
+        return match (request()->route()?->getName()) {
+            'notification-center.index' => ['Overview', 'Notifications'],
+            'online-meetings' => ['Overview', 'Online meetings'],
+            'profile.edit' => ['Account', 'My profile'],
+            default => ['Overview', \Illuminate\Support\Str::headline(request()->route()?->getName() ?: 'Dashboard')],
+        };
+    }
+
     public static function sections(User $user, array $menu): array
     {
         $student = $user->hasRole('student');
