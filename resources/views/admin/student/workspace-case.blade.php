@@ -1,8 +1,5 @@
 @php
-    $base = request()->except(['student', 'tab', 'step']);
-    $base['view'] = $view;
-    $backUrl = route('student-list', $base);
-$progress = $summary;
+    $progress = $summary;
     $saved = [
         filled($progress->college ?? null), filled($progress->courses ?? null),
         filled($progress->application ?? null), filled($progress->cource_details ?? null),
@@ -18,30 +15,51 @@ $progress = $summary;
         $activeStep = $step;
     }
     $number = 0;
+    $steps = $selected->profile_complete ? $current - 1 : 0;
+    $stage = match (true) {
+        !$selected->profile_complete => 'incomplete',
+        !$steps => 'ready',
+        $steps === 10 => 'done',
+        $steps >= 5 => 'visa',
+        default => 'progress',
+    };
 @endphp
-            @if($selected)
-            <div class="card">
-            <div class="ch"><a class="btn back" data-case-close href="{{ $backUrl }}">&larr; Students</a><span class="av large">{{ mb_strtoupper(mb_substr($selected->first_name ?? '?', 0, 1)) }}{{ mb_strtoupper(mb_substr($selected->last_name ?? '', 0, 1)) }}</span><div><h2>{{ $selected->first_name }} {{ $selected->last_name }}</h2><p class="sub">{{ $selected->email }} @if($selected->phone_number) · {{ $selected->phone_number }} @endif</p><span class="pill p-new">{{ $selected->profile_complete ? 'Profile Completed' : 'Profile incomplete' }}</span></div><div class="acts">
-                @if($selected->phone_number)<a class="btn" href="tel:{{ $selected->phone_number }}">Call</a>@endif
-                @if($account && $account->email && $account->password && !session()->has('admin_user') && auth()->user()->hasAnyRole(['Administrator','visa','agent','sub_agent','Application Punching']))<a class="btn" href="{{ route('impersonate', $account) }}">Login as student</a>@endif
-                @can('application.view')<button type="button" class="btn" data-case-tab="payments">Payment Link</button>@endcan
+<div class="card">
+    <div class="hero">
+        <span class="av">{{ mb_strtoupper(mb_substr($selected->first_name ?? '?', 0, 1).mb_substr($selected->last_name ?? '', 0, 1)) }}</span>
+        <div>
+            <h1>{{ $selected->first_name }} {{ $selected->last_name }}</h1>
+            <div class="meta"><a href="mailto:{{ $selected->email }}">{{ $selected->email }}</a> &middot; <a href="tel:{{ $selected->phone_number }}">{{ $selected->phone_number }}</a></div>
+            <div class="tags">
+                <span class="pill {{ $selected->profile_complete ? 'p-ok' : 'p-warn' }}">{{ $selected->profile_complete ? 'Profile completed' : 'Profile incomplete' }}</span>
+                <span class="pill {{ \App\Support\StudentWorkspace::COLORS[$stage] }}">{{ \App\Support\StudentWorkspace::label($stage, $steps) }}</span>
+                <span class="pill p-grey">Counsellor: {{ $owner?->name ?? '-' }}</span>
+            </div>
+        </div>
+        <div class="sp"></div>
+        <div class="acts">
+                @if($selected->phone_number)<a class="btn" href="tel:{{ $selected->phone_number }}"><svg class="ic"><use href="#i-phone"/></svg>Call</a>@endif
+                @if($account && $account->email && $account->password && !session()->has('admin_user') && auth()->user()->hasAnyRole(['Administrator','visa','agent','sub_agent','Application Punching']))<a class="btn" href="{{ route('impersonate', $account) }}"><svg class="ic"><use href="#i-login"/></svg>Login as student</a>@endif
+                @can('application.view')<button type="button" class="btn pri" data-case-tab="payments"><svg class="ic"><use href="#i-link"/></svg>Payment link</button>@endcan
             </div></div>
             <div class="kpis" aria-label="Case summary">
-                <div class="kpi"><span>Progress</span><b>{{ $current - 1 }} / 10 steps</b></div>
-                <div class="kpi"><span>Universities</span><b>{{ $universities->count() }}</b></div>
-                <div class="kpi"><span>Paid to OEL</span><b>&#8377;{{ number_format($totals->paid ?? 0, 2) }}</b></div>
-                <div class="kpi"><span>Due</span><b>&#8377;{{ number_format($totals->due ?? 0, 2) }}</b></div>
+                <div class="kpi"><small>Progress</small><b>{{ $steps }} / 10 steps</b></div>
+                <div class="kpi"><small>Universities</small><b>{{ $universities->count() }}</b></div>
+                <div class="kpi"><small>Paid to OEL</small><b>&#8377;{{ number_format($totals->paid ?? 0, 2) }}</b></div>
+                <div class="kpi"><small>Due</small><b>&#8377;{{ number_format($totals->due ?? 0, 2) }}</b></div>
             </div>
-            <nav class="ctabs" role="tablist" aria-label="Profile sections">
+            </div>
+<div class="card dcard">
+            <nav class="tabs" role="tablist" aria-label="Profile sections">
                 @can('oel_360.view')
-                    @if($selected->profile_complete && $selected->status_threesixty && auth()->user()->can('oel_apply.view'))<button type="button" role="tab" aria-selected="{{ $tab === 'journey' ? 'true' : 'false' }}" data-case-tab="journey">OEL 360 journey</button>@else<span class="workspace-tab-disabled" aria-disabled="true">OEL 360 journey</span>@endif
+                    @if($selected->profile_complete && $selected->status_threesixty && auth()->user()->can('oel_apply.view'))<button type="button" class="tab" role="tab" aria-selected="{{ $tab === 'journey' ? 'true' : 'false' }}" data-case-tab="journey">OEL 360 journey</button>@else<span class="tab workspace-tab-disabled" aria-disabled="true">OEL 360 journey</span>@endif
                 @endcan
-                @can('application.view')<button type="button" role="tab" aria-selected="{{ $tab === 'payments' ? 'true' : 'false' }}" data-case-tab="payments">Payments</button>@endcan
-                @can('oel_360.view')<button type="button" role="tab" aria-selected="{{ $tab === 'documents' ? 'true' : 'false' }}" data-case-tab="documents">Documents</button>@endcan
-                @can('application.view')<button type="button" role="tab" aria-selected="{{ $tab === 'applications' ? 'true' : 'false' }}" data-case-tab="applications">Applications &amp; Visa</button>@endcan
-                <button type="button" role="tab" aria-selected="{{ $tab === 'overview' ? 'true' : 'false' }}" data-case-tab="overview">Overview</button>
+                @can('application.view')<button type="button" class="tab" role="tab" aria-selected="{{ $tab === 'payments' ? 'true' : 'false' }}" data-case-tab="payments">Payments <span class="n">{{ $totals->entries ?? 0 }}</span></button>@endcan
+                @can('oel_360.view')<button type="button" class="tab" role="tab" aria-selected="{{ $tab === 'documents' ? 'true' : 'false' }}" data-case-tab="documents">Documents</button>@endcan
+                @can('application.view')<button type="button" class="tab" role="tab" aria-selected="{{ $tab === 'apps' ? 'true' : 'false' }}" data-case-tab="apps">Applications &amp; Visa</button>@endcan
+                <button type="button" class="tab" role="tab" aria-selected="{{ $tab === 'overview' ? 'true' : 'false' }}" data-case-tab="overview">Overview</button>
             </nav>
-            <div class="body">
+            <div class="oel360 body">
             @unless($selected->profile_complete)<p class="note n-warn">Profile incomplete. Complete the student profile before starting OEL 360.</p>@endunless
             @if($tab === 'journey' && $journeyData)
 
@@ -74,7 +92,7 @@ $progress = $summary;
                 <tr><td data-l="Document">{{ $entry->name ?: 'Student document' }}</td><td data-l="File">{!! $entry->image_url ? '<a href="' . asset($entry->image_url) . '" target="_blank">View</a>' : '—' !!}</td></tr>
                 @empty <tr><td colspan="2" class="empty">No documents available.</td></tr> @endforelse</tbody>
             </table></div>
-            @elseif($tab === 'applications')
+            @elseif($tab === 'apps')
             <div class="tw"><table class="stack">
                 <thead><tr><th>Program</th><th>University</th><th>Application</th><th>Visa</th></tr></thead>
                 <tbody>@forelse($details as $entry)
@@ -91,11 +109,61 @@ $progress = $summary;
                 $statusLabels = ['success' => ['Paid', 'p-ok'], 'free' => ['Free', 'p-grey'], 'pending' => ['Pay later', 'p-warn'], 'failed' => ['Failed', 'p-bad']];
                 $sbaIdForPay = $selected->user_id;
             @endphp
-            <div class="g" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
-                <div class="kpi"><span>Received</span><b>&#8377;{{ number_format($totals->paid ?? 0, 2) }}</b></div>
-                <div class="kpi"><span>Due</span><b>&#8377;{{ number_format($totals->due ?? 0, 2) }}</b></div>
-                <div class="kpi"><span>Entries</span><b>{{ $details->count() }}</b></div>
-            </div>
+            <form data-add-payment-form class="pgrid" data-sba-id="{{ $sbaIdForPay }}" novalidate>
+                <div class="pay-add"><h3>Add payment</h3>
+                <div class="g2">
+                    <div class="fld"><label for="psvc" class="req">Service</label>
+                        <select class="inp" id="psvc" name="master_service" data-pay-service required>
+                            <option value="">Choose a service</option>
+                            @foreach($masterServices as $service)
+                                <option value="{{ $service->id }}" data-price="{{ $service->amount }}" data-paid="{{ $details->where('payment_status', 'success')->contains('master_service_id', $service->id) ? '1' : '0' }}" data-name="{{ $service->name }}">{{ $service->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="fld"><label for="pamt" class="req">Amount (&#8377;)</label><input class="inp" id="pamt" name="amount" type="number" min="0.01" step="0.01" required>
+                        <div class="price-hint" hidden><span></span><button type="button" data-standard>Use standard price</button></div>
+                    </div>
+                    <div class="fld"><label for="pdisc">Discount (&#8377;)</label><input class="inp" id="pdisc" name="discount" type="number" min="0" step="1" placeholder="0"></div>
+                    <div class="fld"><label for="pmode" class="req">Payment mode</label>
+                        <select class="inp" id="pmode" name="paymentMode" required>
+                            <option value="">Choose mode</option>
+                            <option value="UPI">UPI</option>
+                            <option value="Card">Card</option>
+                            <option value="Bank transfer">Bank transfer</option>
+                            <option value="Cash">Cash</option>
+                            <option value="Pay later">Pay later</option>
+                        </select>
+                    </div>
+                    <div class="fld" data-pay-university-field hidden><label for="psvcuni" class="req">University</label>
+                        <select class="inp" id="psvcuni" name="selected_university" data-pay-university>
+                            <option value="">Select</option>
+                            @foreach($paymentUniversities as $uni)
+                                <option value="{{ $uni->id }}" data-program="{{ $uni->program_id }}" data-program-name="{{ $uni->program_name }}">{{ $uni->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                    <div class="fld" data-pay-program-field hidden><label for="psvcprog" class="req">Program</label>
+                        <input class="inp" id="psvcprog" type="text" readonly>
+                        <input type="hidden" name="selected_program" data-pay-program>
+                    </div>
+                </div>
+                <div class="fld"><label for="prem">Remark</label><textarea class="inp" id="prem" name="remarks" maxlength="1000" placeholder="Optional"></textarea></div>
+                <div class="note n-warn" data-duplicate hidden>This service is already paid. Check payment history.</div>
+                <div class="note n-bad" role="alert" data-pay-error hidden></div>
+                <input type="hidden" name="student_id" value="{{ $sbaIdForPay }}">
+                <div class="foot"><button class="btn" type="reset">Clear</button><button class="btn go" type="submit"><svg class="ic"><use href="#i-plus"/></svg>Add payment</button></div>
+                </div>
+                <aside class="sum" aria-live="polite">
+                    <h3>Payment summary</h3>
+                    <dl>
+                        <dt>Amount</dt><dd data-amount>&#8377;0</dd>
+                        <dt>Discount</dt><dd data-discount>&#8377;0</dd>
+                        <dt class="tot">Total</dt><dd data-total>&#8377;0</dd>
+                    </dl>
+                    <p data-mode>Choose a payment mode.</p>
+                </aside>
+            </form>
+            <h3>Payment history</h3>
             @if(count($duplicatePaymentIds))
             <div class="note n-warn" style="margin-top:12px">Same service is marked paid twice &mdash; check for a duplicate entry.</div>
             @endif
@@ -118,47 +186,6 @@ $progress = $summary;
                 <tr data-payment-detail="{{ $entry->id }}" hidden><td colspan="6"><div class="note n-info">Remark: {{ $entry->remarks ?: '—' }} &middot; Discount: &#8377;{{ number_format((float) ($entry->discount ?? 0), 2) }} &middot; Entry #{{ $entry->id }}</div></td></tr>
                 @empty <tr><td colspan="6" class="empty">No payments yet.</td></tr> @endforelse</tbody>
             </table></div>
-            <form data-add-payment-form class="card" style="margin-top:16px;padding:14px;display:flex;flex-direction:column;gap:12px" data-sba-id="{{ $sbaIdForPay }}" novalidate>
-                <h4 style="margin:0">Add payment</h4>
-                <div class="g">
-                    <div class="fld"><label for="psvc" class="req">Service</label>
-                        <select class="inp" id="psvc" name="master_service" data-pay-service>
-                            <option value="">Select</option>
-                            @foreach($masterServices as $service)
-                                <option value="{{ $service->id }}" data-amount="{{ $service->amount }}" data-name="{{ $service->name }}">{{ $service->name }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div class="fld"><label for="pamt" class="req">Amount (&#8377;)</label><input class="inp" id="pamt" name="amount" type="number" min="0" step="0.01"></div>
-                    <div class="fld"><label for="pmode" class="req">Payment mode</label>
-                        <select class="inp" id="pmode" name="paymentMode">
-                            <option value="">Select</option>
-                            <option value="UPI">UPI</option>
-                            <option value="Card">Card</option>
-                            <option value="Bank transfer">Bank transfer</option>
-                            <option value="Cash">Cash</option>
-                            <option value="Pay later">Pay later</option>
-                        </select>
-                    </div>
-                    <div class="fld"><label for="pdisc">Discount (&#8377;)</label><input class="inp" id="pdisc" name="discount" type="number" min="0" step="0.01" placeholder="0"></div>
-                    <div class="fld" data-pay-university-field hidden><label for="psvcuni" class="req">University</label>
-                        <select class="inp" id="psvcuni" name="selected_university" data-pay-university>
-                            <option value="">Select</option>
-                            @foreach($paymentUniversities as $uni)
-                                <option value="{{ $uni->id }}" data-program="{{ $uni->program_id }}" data-program-name="{{ $uni->program_name }}">{{ $uni->name }}</option>
-                            @endforeach
-                        </select>
-                    </div>
-                    <div class="fld" data-pay-program-field hidden><label for="psvcprog" class="req">Program</label>
-                        <input class="inp" id="psvcprog" type="text" readonly>
-                        <input type="hidden" name="selected_program" data-pay-program>
-                    </div>
-                </div>
-                <div class="fld"><label for="prem">Remark</label><input class="inp" id="prem" name="remarks"></div>
-                <div class="note n-bad" data-pay-error hidden></div>
-                <input type="hidden" name="student_id" value="{{ $sbaIdForPay }}">
-                <div><button class="btn go" type="submit">Add payment</button></div>
-            </form>
+
             @endif
             </div></div>
-            @else <div class="card empty" style="padding:48px">Select a student to open their OEL 360 case.</div> @endif
