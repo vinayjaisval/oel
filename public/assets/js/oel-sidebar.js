@@ -140,11 +140,14 @@
         themeButton.setAttribute('aria-label', themeButton.title);
         themeButton.querySelector('use').setAttribute('href', light ? '#i-moon' : '#i-sun');
     }
-    themeButton.addEventListener('click', () => {
-        html.classList.toggle('sb-light');
+    function setLight(light) {
+        html.classList.toggle('sb-light', light);
         syncThemeButton();
         savePreferences();
-    });
+        document.dispatchEvent(new Event('sidebar-theme'));
+    }
+    themeButton.addEventListener('click', () => setLight(!html.classList.contains('sb-light')));
+    document.addEventListener('set-sidebar-theme', event => setLight(event.detail === 'light'));
     syncThemeButton();
 
     function setMini(value) {
@@ -192,12 +195,12 @@
         if (event.defaultPrevented) return;
         const key = event.key;
         if ((key === '/' && !event.target.closest('input,textarea,select,[contenteditable]')) ||
-            (event.ctrlKey && key.toLowerCase() === 'k') || (event.target === search && key === 'Enter')) {
+            (event.target === search && key === 'Enter')) {
             event.preventDefault();
             find();
         } else if (drawer && key === 'Tab') {
             const first = aside.querySelector('.logo');
-            const last = aside.querySelector('.ibtn');
+            const last = aside.querySelector('[aria-label="Log out"]');
             if (event.shiftKey && event.target === first || !event.shiftKey && event.target === last) {
                 event.preventDefault();
                 (event.shiftKey ? last : first).focus();

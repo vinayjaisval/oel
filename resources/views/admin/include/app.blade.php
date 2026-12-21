@@ -36,6 +36,8 @@
     @if($staffSidebar)
         <link rel="stylesheet" href="{{ asset('assets/css/oel-sidebar.css') }}?v={{ filemtime(public_path('assets/css/oel-sidebar.css')) }}">
         <script defer src="{{ asset('assets/js/oel-sidebar.js') }}?v={{ filemtime(public_path('assets/js/oel-sidebar.js')) }}"></script>
+        <link rel="stylesheet" href="{{ asset('assets/css/oel-header.css') }}?v={{ filemtime(public_path('assets/css/oel-header.css')) }}">
+        <script defer src="{{ asset('assets/js/oel-header.js') }}?v={{ filemtime(public_path('assets/js/oel-header.js')) }}"></script>
     @endif
 </head>
 
@@ -43,7 +45,10 @@
 
 <div class="main-wrapper{{ $staffSidebar ? ' oel-staff' : '' }}">
 
-    @include('admin.include.header')
+    @if($staffSidebar)
+        @php($sections = \App\Support\StaffSidebar::sections(auth()->user(), $verticalMenuData[0]->menu))
+        @include('admin.include.header', \App\Support\Header::data(auth()->user(), $sections))
+    @endif
     @include($staffSidebar ? 'layouts.partials.sidebar' : 'admin.include.sidebar')
 
     <!-- Page Wrapper -->

@@ -32,10 +32,13 @@
   <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></symbol>
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 4.5 6v5.5c0 4.6 3.2 8.4 7.5 9.5 4.3-1.1 7.5-4.9 7.5-9.5V6z"/><path d="m9 12 2 2 4-4"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-cal" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="15.5" rx="2"/><path d="M3.5 10h17M8 3v4M16 3v4"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="m11 12 9-9M17 6l3 3M15 8l2 2"/></symbol>
 </svg>
 @php
     $staff = auth()->user();
-    $sections = \App\Support\StaffSidebar::sections($staff, $verticalMenuData[0]->menu);
     $disabled = $staff->hasRole('agent') && $staff->is_approve == 0 && $staff->is_active == 0
         && DB::table('agents')->where('email', $staff->email)->value('profile_completed') == 0;
     $role = $staff->roles->pluck('name')->join(', ');
@@ -52,7 +55,7 @@
     </div>
     <label class="sb-search">
         <svg class="ic" aria-hidden="true"><use href="#i-search"/></svg>
-        <input type="search" placeholder="Search menu" autocomplete="off" aria-label="Search menu" aria-keyshortcuts="/ Control+k">
+        <input type="search" placeholder="Search menu" autocomplete="off" aria-label="Search menu" aria-keyshortcuts="/">
         <kbd>/</kbd>
     </label>
     <nav class="sb-nav" id="staff-nav" aria-label="Navigation">
@@ -106,7 +109,10 @@
         <span class="av">{{ mb_strtoupper(mb_substr($staff->name, 0, 1)) }}</span>
         <span class="meta"><b>{{ $staff->name }}</b><small>{{ $role }}</small></span>
         <button class="ibtn" id="thBtn" type="button" aria-label="Switch to light sidebar" title="Switch to light sidebar"><svg class="ic"><use href="#i-sun"/></svg></button>
-        <a class="ibtn" href="{{ route('logout') }}" aria-label="Log out"><svg class="ic" aria-hidden="true"><use href="#i-out"/></svg></a>
+        <form method="POST" action="{{ route('logout') }}">
+            @csrf
+            <button class="ibtn" type="submit" aria-label="Log out"><svg class="ic" aria-hidden="true"><use href="#i-out"/></svg></button>
+        </form>
     </div>
     <div class="tip" aria-hidden="true"></div>
 </aside>
