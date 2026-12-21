@@ -37,6 +37,7 @@
     <script defer src="{{ asset('assets/js/notification-center.js') }}"></script>
 
     @yield('style')
+    @stack('admin-styles')
     @if($staffSidebar)
         <link rel="stylesheet" href="{{ asset('assets/css/oel-sidebar.css') }}?v={{ filemtime(public_path('assets/css/oel-sidebar.css')) }}">
         <script defer src="{{ asset('assets/js/oel-sidebar.js') }}?v={{ filemtime(public_path('assets/js/oel-sidebar.js')) }}"></script>
