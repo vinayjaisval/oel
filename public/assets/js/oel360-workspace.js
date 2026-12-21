@@ -1,17 +1,14 @@
 (() => {
-    const root = document.querySelector('.oel360');
+    const root = document.querySelector('[data-students]');
     if (!root) return;
 
     const filters = root.querySelector('[data-list-filters]');
-    let request;
-    let timer;
+    if (filters) {
+        initList();
+        return;
+    }
     let caseRequest;
     const casePanel = root.querySelector('[data-case-panel]');
-    const panels = new Map();
-    const wrap = root.querySelector('.wrap');
-    const emptyCase = '<div class="card empty" style="padding:48px">Select a student to open their OEL 360 case.</div>';
-    const listUrl = new URL(location.href);
-    let listSearch = '';
     const toastEl = root.querySelector('[data-toast]');
     let toastTimer;
 
@@ -258,6 +255,19 @@
     async function addPayment(form) {
         const button = form.querySelector('button[type="submit"]');
         const errorEl = form.querySelector('[data-pay-error]');
+        const {master_service, paymentMode, amount, discount} = form.elements;
+        const errors = [];
+        if (!master_service.value) errors.push('Choose a service.');
+        if (!paymentMode.value) errors.push('Choose a payment mode.');
+        if (!amount.checkValidity()) errors.push('Enter an amount above zero with up to two decimal places.');
+        if (!discount.checkValidity() || Number(discount.value) > Number(amount.value)) {
+            errors.push('Enter a discount in whole rupees between zero and the amount.');
+        }
+        if (errors.length) {
+            errorEl.hidden = false;
+            errorEl.textContent = errors.join(' ');
+            return;
+        }
         button?.setAttribute('disabled', '');
         if (errorEl) errorEl.hidden = true;
         try {
@@ -268,7 +278,7 @@
             });
             const data = await response.json().catch(() => ({}));
             if (!response.ok || !data.status) {
-                const message = data.message || (data.errors && Object.values(data.errors)[0]?.[0]) || 'Check the fields and try again.';
+                const message = (data.errors && Object.values(data.errors).flat().join(' ')) || data.message || 'Check the fields and try again.';
                 if (errorEl) { errorEl.hidden = false; errorEl.textContent = message; }
                 toast(message);
                 return;
@@ -318,117 +328,157 @@
         }
     }
 
-    function caseKey(url) {
-        return JSON.stringify(['view','student','tab','step'].map(key => url.searchParams.get(key)));
-    }
-
-    function selectStudent() {
-        const student = new URL(location.href).searchParams.get('student');
-        root.querySelectorAll('[data-student]').forEach(row => row.setAttribute('aria-current', row.dataset.student === student));
-    }
-
-    async function loadCase(url, push = true) {
+    async function loadCase(url) {
         caseRequest?.abort();
         const active = new AbortController();
         caseRequest = active;
-        const student = url.searchParams.get('student');
-        const key = caseKey(url);
-        const cached = panels.get(key);
-        if (student && !cached) casePanel.setAttribute('data-loading', '');
-        wrap.classList.toggle('open', Boolean(student));
-        try {
-            let html = cached || emptyCase;
-            if (student && !cached) {
-                const endpoint = new URL(root.dataset.caseEndpoint.replace('STUDENT', encodeURIComponent(student)));
-                endpoint.search = url.search;
-                const response = await fetch(endpoint, {signal: active.signal});
-                if (!response.ok || response.redirected) throw new Error('Unable to open this case');
-                html = await response.text();
-                if (active.signal.aborted) return;
-                panels.set(key, html);
-            }
-            if (push) history.pushState(null, '', url);
-            casePanel.innerHTML = html;
-            initStepForm();
-            selectStudent();
-        } catch (error) {
-            if (error.name === 'AbortError') return;
-            casePanel.querySelector('[data-case-error]')?.remove();
-            const note = document.createElement('p');
-            note.className = 'note n-bad';
-            note.dataset.caseError = '';
-            note.textContent = 'Unable to open this case. Try again.';
-            casePanel.prepend(note);
-            wrap.classList.toggle('open', new URL(location.href).searchParams.has('student'));
-        } finally {
-            if (!active.signal.aborted) casePanel.removeAttribute('data-loading');
-        }
-    }
-
-    if (listUrl.searchParams.has('student')) panels.set(caseKey(listUrl), casePanel.innerHTML);
-    initStepForm();
-    const listKeys = url => {
-        const params = new URLSearchParams(url.search);
-        ['student','tab','step','page'].forEach(key => params.delete(key));
-        params.sort();
-        return params.toString();
-    };
-    listSearch = listKeys(listUrl);
-
-    window.addEventListener('popstate', () => {
-        const url = new URL(location.href);
-        if (listKeys(url) !== listSearch) {
-            for (const field of filters.elements) {
-                if (field.name) field.value = url.searchParams.get(field.name) ?? field.defaultValue ?? '';
-            }
-            loadList({updateUrl: false});
-        }
-        loadCase(url, false);
-    });
-
-    async function loadList({append = false, page = 1, updateUrl = true} = {}) {
-        request?.abort();
-        const active = new AbortController();
-        request = active;
-        const url = new URL(location.href);
-        const fields = new FormData(filters);
-        for (const [name, value] of fields) {
-            if (value) url.searchParams.set(name, value);
-            else url.searchParams.delete(name);
-        }
-        url.searchParams.delete('page');
-        const endpoint = new URL(root.dataset.listEndpoint);
+        casePanel.setAttribute('aria-busy', 'true');
+        const endpoint = new URL(root.dataset.caseEndpoint.replace('STUDENT', url.searchParams.get('student')));
         endpoint.search = url.search;
-        endpoint.searchParams.set('page', page);
+        endpoint.searchParams.delete('back');
         try {
             const response = await fetch(endpoint, {signal: active.signal});
-            if (!response.ok) throw new Error('Unable to load students');
-            const template = document.createElement('template');
-            template.innerHTML = await response.text();
+            if (!response.ok || response.redirected) throw Error('Unable to open tab');
+            const html = await response.text();
             if (active.signal.aborted) return;
-            const rows = template.content.querySelector('[data-student-rows]');
-            if (!rows) throw new Error('Unable to load students');
-            const old = root.querySelector('[data-student-rows]');
-            if (append) {
-                old.querySelector('[data-load-more]')?.remove();
-                old.append(...rows.children);
-            } else {
-                old.replaceWith(rows);
-            }
-            root.querySelector('[data-student-count]').textContent = rows.dataset.total;
-            if (updateUrl) history.replaceState(history.state, '', url);
-            listSearch = listKeys(url);
-            selectStudent();
-            for (const chip of root.querySelectorAll('[data-view]')) {
-                chip.setAttribute('aria-pressed', chip.dataset.view === fields.get('view'));
-            }
-            root.querySelector('[data-list-error]').hidden = true;
+            history.replaceState(null, '', url);
+            casePanel.innerHTML = html;
+            root.querySelectorAll('.nav2 a').forEach(link => {
+                const next = new URL(link.href);
+                next.searchParams.set('tab', url.searchParams.get('tab') || 'overview');
+                link.href = next;
+            });
+            initStepForm();
         } catch (error) {
-            if (error.name !== 'AbortError') root.querySelector('[data-list-error]').hidden = false;
+            if (!active.signal.aborted) toast('Unable to open tab. Try again.');
+        } finally {
+            if (!active.signal.aborted) casePanel.removeAttribute('aria-busy');
         }
     }
 
-    document.addEventListener('apply360:saved', () => panels.clear());
+    function initList() {
+        const results = root.querySelector('[data-results]');
+        const error = root.querySelector('[data-list-error]');
+        let pending, timer;
+        let desired = new URL(location.href);
+
+        function sync(url, counts) {
+            for (const field of filters.elements) {
+                if (field.name) field.value = url.searchParams.get(field.name) || (field.name === 'sort' ? 'new' : '');
+            }
+            root.querySelectorAll('[data-view]').forEach(chip => {
+                chip.setAttribute('aria-pressed', chip.dataset.view === (url.searchParams.get('view') || 'all'));
+                if (counts) chip.querySelector('b').textContent = (counts[chip.dataset.view] || 0).toLocaleString('en-IN');
+            });
+        }
+
+        async function load(url, mode) {
+            clearTimeout(timer);
+            pending?.abort();
+            const active = new AbortController();
+            pending = active;
+            desired = url;
+            const endpoint = new URL(root.dataset.listEndpoint);
+            endpoint.search = url.search;
+            results.inert = true;
+            results.setAttribute('aria-busy', 'true');
+            try {
+                const response = await fetch(endpoint, {signal: active.signal, headers: {Accept:'application/json'}});
+                if (!response.ok || response.redirected) throw Error('List unavailable');
+                const data = await response.json();
+                if (active.signal.aborted) return;
+                if (data.page !== Number(url.searchParams.get('page') || 1)) url.searchParams.set('page', data.page);
+                if (mode) history[mode](null, '', url);
+                results.innerHTML = data.html;
+                sync(url, data.counts);
+                error.hidden = true;
+            } catch (e) {
+                if (active.signal.aborted) return;
+                error.hidden = false;
+                desired = new URL(location.href);
+                sync(desired);
+            } finally {
+                if (pending === active) {
+                    results.inert = false;
+                    results.removeAttribute('aria-busy');
+                }
+            }
+        }
+
+        function apply(changes = {}, mode = 'pushState') {
+            const url = new URL(desired);
+            url.searchParams.delete('page');
+            for (const [key, value] of new FormData(filters)) {
+                if (value.trim()) url.searchParams.set(key, value.trim());
+                else url.searchParams.delete(key);
+            }
+            for (const [key, value] of Object.entries(changes)) url.searchParams.set(key, value);
+            load(url, mode);
+        }
+
+        function openStudent(row) {
+            const target = new URL(filters.action);
+            target.searchParams.set('student', row.dataset.student);
+            target.searchParams.set('tab', row.dataset.tab);
+            target.searchParams.set('back', location.href);
+            location.assign(target);
+        }
+        window.addEventListener('popstate', () => load(new URL(location.href), null));
+        window.addEventListener('pageshow', event => {
+            if (event.persisted) load(new URL(location.href), null);
+        });
+        filters.addEventListener('submit', event => { event.preventDefault(); apply(); });
+        filters.elements.q.addEventListener('input', () => {
+            pending?.abort();
+            clearTimeout(timer);
+            timer = setTimeout(() => apply({}, 'replaceState'), 250);
+        });
+        root.addEventListener('change', event => {
+            if (event.target.name === 'size') apply({size:event.target.value});
+            else if (event.target.matches('select')) apply();
+        });
+        results.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && event.target.matches('[data-student]')) openStudent(event.target);
+        });
+        root.addEventListener('click', event => {
+            const el = event.target.closest('[data-student],[data-view],[data-page],[data-clear-filters]');
+            if (!el) return;
+            if (el.dataset.student) openStudent(el);
+            else if (el.dataset.page) apply({page:el.dataset.page});
+            else if (el.dataset.view) apply({view:el.dataset.view});
+            else load(new URL(filters.action), 'pushState');
+        });
+    }
+
+    const money = value => new Intl.NumberFormat('en-IN', {style:'currency', currency:'INR'}).format(value);
+    function paymentSummary(form, usePrice = false) {
+        const fields = form.elements;
+        const option = fields.master_service.selectedOptions[0];
+        const price = option?.dataset.price || '';
+        if (usePrice && !fields.amount.dataset.manual) fields.amount.value = price;
+        const amount = fields.amount.valueAsNumber || 0;
+        const discount = fields.discount.valueAsNumber || 0;
+        const mode = fields.paymentMode.value;
+        const hint = form.querySelector('.price-hint');
+        hint.hidden = !price || !fields.amount.dataset.manual || amount === Number(price);
+        hint.querySelector('span').textContent = 'Standard price ' + money(price) + ' \u00b7';
+        form.querySelector('[data-duplicate]').hidden = option?.dataset.paid !== '1';
+        form.querySelector('[data-amount]').textContent = money(amount);
+        form.querySelector('[data-discount]').textContent = '\u2212 ' + money(discount);
+        form.querySelector('[data-total]').textContent = money((Math.round(amount * 100) - Math.round(discount * 100)) / 100);
+        form.querySelector('[data-mode]').textContent = !mode ? 'Choose a payment mode.' :
+            mode === 'Pay later' ? 'Will be added as DUE.' : 'Will be recorded as PAID by ' + mode + '.';
+    }
+
+    initStepForm();
+    root.addEventListener('reset', event => {
+        const form = event.target;
+        if (!form.matches('[data-add-payment-form]')) return;
+        delete form.elements.amount.dataset.manual;
+        form.querySelector('[data-pay-error]').hidden = true;
+        setTimeout(() => form.elements.master_service.dispatchEvent(new Event('change', {bubbles:true})), 0);
+    });
+
     root.addEventListener('input', event => {
         if (event.target.matches('[data-uni-search]')) {
             clearTimeout(uniTimer);
@@ -437,10 +487,13 @@
             uniTimer = setTimeout(() => searchUniversities(input), 300);
             return;
         }
-        if (event.target.name !== 'q' || event.target.form !== filters) return;
-        clearTimeout(timer);
-        request?.abort();
-        timer = setTimeout(loadList, 300);
+        const form = event.target.closest('[data-add-payment-form]');
+        if (!form) return;
+        if (event.target.name === 'amount') {
+            if (event.target.value) event.target.dataset.manual = 'true';
+            else delete event.target.dataset.manual;
+        }
+        paymentSummary(form);
     });
     root.addEventListener('change', event => {
         const target = event.target;
@@ -489,9 +542,13 @@
         }
         if (target.matches('[data-pay-service]')) {
             const option = target.selectedOptions[0];
-            const amountField = casePanel.querySelector('#pamt');
-            if (amountField && !amountField.value && option?.dataset.amount) amountField.value = option.dataset.amount;
+            paymentSummary(target.form, true);
             const needsUniversity = option?.dataset.name === 'University Application Fee';
+            if (!needsUniversity) {
+                target.form.elements.selected_university.value = '';
+                target.form.elements.selected_program.value = '';
+                casePanel.querySelector('#psvcprog').value = '';
+            }
             casePanel.querySelector('[data-pay-university-field]')?.toggleAttribute('hidden', !needsUniversity);
             casePanel.querySelector('[data-pay-program-field]')?.toggleAttribute('hidden', !needsUniversity);
             return;
@@ -504,7 +561,7 @@
             if (programInput) programInput.value = option?.dataset.program || '';
             return;
         }
-        if (target.form === filters && target.name !== 'q') loadList();
+        if (target.closest('[data-add-payment-form]')) paymentSummary(target.form);
     });
     root.addEventListener('submit', event => {
         if (event.target.matches('[data-journey-form]')) {
@@ -517,12 +574,15 @@
             addPayment(event.target);
             return;
         }
-        if (event.target !== filters) return;
-        event.preventDefault();
-        clearTimeout(timer);
-        loadList();
+
     });
     root.addEventListener('click', event => {
+        if (event.target.closest('[data-standard]')) {
+            const form = event.target.closest('form');
+            delete form.elements.amount.dataset.manual;
+            paymentSummary(form, true);
+            return;
+        }
         const pickUni = event.target.closest('[data-pick-uni]');
         if (pickUni) {
             addUniversityChip(pickUni.dataset.pickUni, pickUni.dataset.name);
@@ -577,41 +637,16 @@
             casePanel.querySelector(`[data-payment-detail="${viewPay.dataset.viewPayment}"]`)?.toggleAttribute('hidden');
             return;
         }
-        const target = event.target.closest('[data-student], [data-case-tab], [data-case-step], [data-case-close]');
-        if (target && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
-            event.preventDefault();
-            const url = new URL(location.href);
-            if (target.dataset.student) {
-                url.searchParams.set('student', target.dataset.student);
-                url.searchParams.set('tab', new URL(target.href).searchParams.get('tab'));
-                url.searchParams.delete('step');
-            } else if (target.dataset.caseTab) {
-                url.searchParams.set('tab', target.dataset.caseTab);
-                url.searchParams.delete('step');
-            } else if (target.dataset.caseStep) {
-                url.searchParams.set('step', target.dataset.caseStep);
-            } else {
-                ['student','tab','step'].forEach(key => url.searchParams.delete(key));
-            }
-            loadCase(url);
-            return;
+        const target = event.target.closest('[data-case-tab], [data-case-step]');
+        if (!target) return;
+        event.preventDefault();
+        const url = new URL(location.href);
+        if (target.dataset.caseTab) {
+            url.searchParams.set('tab', target.dataset.caseTab);
+            url.searchParams.delete('step');
+        } else {
+            url.searchParams.set('step', target.dataset.caseStep);
         }
-        const clearFilters = event.target.closest('[data-clear-filters]');
-        if (clearFilters) {
-            for (const field of filters.elements) {
-                if (field.name && field.name !== 'view') field.value = '';
-            }
-            clearTimeout(timer);
-            loadList();
-            return;
-        }
-        const chip = event.target.closest('[data-view]');
-        const more = event.target.closest('[data-load-more]');
-        if (chip) {
-            clearTimeout(timer);
-            filters.elements.view.value = chip.dataset.view;
-            loadList();
-        }
-        if (more) loadList({append: true, page: more.dataset.loadMore, updateUrl: false});
+        loadCase(url);
     });
 })();
