@@ -1,11 +1,17 @@
-@php($staffSidebar = auth()->check() && !(auth()->user()->hasRole('student') && auth()->user()->roles->count() === 1))
+@php($staffSidebar = auth()->check())
 <!DOCTYPE html>
 <html lang="en" data-layout="vertical" data-topbar="light" data-sidebar="dark"
       data-sidebar-size="lg" data-sidebar-image="none">
 
 <head>
     @if($staffSidebar)
-        <script>try{if(JSON.parse(localStorage.getItem('oel-sidebar')||'{}').mini)document.documentElement.classList.add('sb-mini')}catch(e){}</script>
+        <script>
+            try {
+                const prefs = JSON.parse(localStorage.getItem('oel-sidebar-{{ auth()->id() }}') || '{}');
+                if (prefs.theme === 'light') document.documentElement.classList.add('sb-light');
+                if (prefs.mini === true) document.documentElement.classList.add('sb-mini');
+            } catch {}
+        </script>
     @endif
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">

@@ -127,9 +127,29 @@
         groups.forEach(sync);
     }
 
+    const themeButton = root.querySelector('#thBtn');
+    function savePreferences() {
+        const mini = html.classList.contains('sb-mini');
+        const theme = html.classList.contains('sb-light') ? 'light' : 'navy';
+        try { localStorage.setItem(root.dataset.storageKey, JSON.stringify({mini, theme})); } catch {}
+    }
+
+    function syncThemeButton() {
+        const light = html.classList.contains('sb-light');
+        themeButton.title = light ? 'Switch to navy sidebar' : 'Switch to light sidebar';
+        themeButton.setAttribute('aria-label', themeButton.title);
+        themeButton.querySelector('use').setAttribute('href', light ? '#i-moon' : '#i-sun');
+    }
+    themeButton.addEventListener('click', () => {
+        html.classList.toggle('sb-light');
+        syncThemeButton();
+        savePreferences();
+    });
+    syncThemeButton();
+
     function setMini(value) {
         html.classList.toggle('sb-mini', value);
-        try { localStorage.setItem('oel-sidebar', JSON.stringify({mini:value})); } catch {}
+        savePreferences();
         if (value && input.value) {
             input.value = '';
             filter();

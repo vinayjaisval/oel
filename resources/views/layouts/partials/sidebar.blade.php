@@ -1,4 +1,4 @@
-<div class="oel-sb">
+<div class="oel-sb" data-storage-key="oel-sidebar-{{ auth()->id() }}">
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
   <symbol id="i-dash" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="9" rx="1.5"/><rect x="14" y="3" width="7" height="5" rx="1.5"/><rect x="14" y="12" width="7" height="9" rx="1.5"/><rect x="3" y="16" width="7" height="5" rx="1.5"/></symbol>
   <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/></symbol>
@@ -20,6 +20,8 @@
   <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
   <symbol id="i-left" viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></symbol>
   <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6 6 6M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></symbol>
   <symbol id="i-out" viewBox="0 0 24 24"><path d="M15 4h4a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-4M10 16l4-4-4-4M14 12H3"/></symbol>
   <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16v-5a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 21h4"/></symbol>
   <symbol id="i-video" viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/></symbol>
@@ -53,7 +55,7 @@
         <input type="search" placeholder="Search menu" autocomplete="off" aria-label="Search menu" aria-keyshortcuts="/ Control+k">
         <kbd>/</kbd>
     </label>
-    <nav class="sb-nav" id="staff-nav" aria-label="Staff">
+    <nav class="sb-nav" id="staff-nav" aria-label="Navigation">
         @foreach ($sections as $title => $items)
             <section class="sec">
                 <div class="sec-l">{{ $title }}</div>
@@ -103,6 +105,7 @@
     <div class="sb-foot">
         <span class="av">{{ mb_strtoupper(mb_substr($staff->name, 0, 1)) }}</span>
         <span class="meta"><b>{{ $staff->name }}</b><small>{{ $role }}</small></span>
+        <button class="ibtn" id="thBtn" type="button" aria-label="Switch to light sidebar" title="Switch to light sidebar"><svg class="ic"><use href="#i-sun"/></svg></button>
         <a class="ibtn" href="{{ route('logout') }}" aria-label="Log out"><svg class="ic" aria-hidden="true"><use href="#i-out"/></svg></a>
     </div>
     <div class="tip" aria-hidden="true"></div>
