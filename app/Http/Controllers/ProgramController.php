@@ -32,12 +32,14 @@ use Illuminate\Support\Facades\Cache;
 use App\Models\PaymentsLink;
 use Illuminate\Support\Facades\DB;
 use Carbon\carbon;
+use Illuminate\Validation\Rule;
+use Illuminate\Support\Str;
 
 class ProgramController extends Controller
 {
     private function needsUpdate($query)
     {
-        return $query->whereHas('school')
+        return $query->whereNull('rejection_reason')->whereHas('school')
             ->where('updated_at', '<', now()->subMonths(2)->startOfDay());
     }
 
@@ -49,10 +51,12 @@ class ProgramController extends Controller
 
     public function manage_program(Request $request)
     {
-        $tab = in_array($request->tab, ['pending', 'update'], true) ? $request->tab : 'all';
+        abort_unless($request->user()->canAny(['manage_program.manage_program_view', 'programs.view', 'programs.update', 'approve_program.approve_program_view']), 403);
+        $tab = in_array($request->tab, ['pending', 'update', 'rejected'], true) ? $request->tab : 'all';
         $size = in_array($request->integer('per_page'), [50, 100]) ? $request->integer('per_page') : 25;
-        $stats = Cache::remember('manage_program_stats_v2', 300, fn () => [
+        $stats = Cache::remember('manage_program_stats_v3', 300, fn () => [
             'total' => Program::count(),
+            'rejected' => Program::where('is_approved', 0)->whereNotNull('rejection_reason')->count(),
             'approved' => Program::where('is_approved', 1)->count(),
             'pending' => $this->pendingApproval(Program::query())->count(),
             'update' => $this->needsUpdate(Program::query())->count(),
@@ -69,13 +73,22 @@ class ProgramController extends Controller
             'program_name' => 'nullable|string|max:1000',
             'univerisity_name' => 'nullable|string|max:1000',
             'user_id' => 'nullable|integer',
+            'reason' => ['nullable', 'string', Rule::in(Program::REASONS)],
             'from_date' => 'nullable|date_format:Y-m-d',
             'to_date' => ['nullable', 'date_format:Y-m-d', ...($request->filled('from_date') ? ['after_or_equal:from_date'] : [])],
         ]);
 
         $query = Program::select(['id', 'name', 'school_id', 'length', 'intake', 'year', 'is_approved', 'rejection_reason'])
             ->with('school:id,university_name');
-        if ($tab === 'update') {
+        if ($tab === 'rejected') {
+            $query->where('is_approved', 0)->whereNotNull('rejection_reason')
+                ->addSelect(['user_id', 'rejection_note', 'rejected_at', 'rejected_by'])
+                ->with(['user:id,name', 'reviewer:id,name'])->orderByDesc('rejected_at');
+            if ($request->filled('reason')) {
+                $query->where(fn ($q) => $q->where('rejection_reason', $request->reason)
+                    ->orWhere('rejection_reason', 'like', $request->reason.' — %'));
+            }
+        } elseif ($tab === 'update') {
             $this->needsUpdate($query)->addSelect(['user_id', 'updated_at'])->with('user:id,name');
         } else {
             $query->addSelect(['program_level_id', 'scholarship_available'])->with('programLevel:id,name');
@@ -123,7 +136,7 @@ class ProgramController extends Controller
 
     public static function forgetProgramStatsCache()
     {
-        Cache::forget('manage_program_stats_v2');
+        Cache::forget('manage_program_stats_v3');
     }
 
     public function searchUniversities(Request $request)
@@ -262,6 +275,9 @@ class ProgramController extends Controller
 
     public function edit_program($id)
     {
+        if (request()->boolean('resubmit')) {
+            abort_unless(auth()->user()->can('programs.update'), 403);
+        }
         $program = Program::with('currency_data')->find($id);
 
         $selected_university = University::where('id', $program->school_id)->first(['id', 'university_name']);
@@ -309,7 +325,13 @@ class ProgramController extends Controller
             'scholarship_currency' => 'required_if:scholarship_available,1|nullable|max:10',
         ]);
 
-        $programSave = Program::find($id);
+        $programSave = Program::findOrFail($id);
+        if ($request->boolean('resubmit')) {
+            abort_unless($request->user()->can('programs.update'), 403);
+            abort_if($programSave->is_approved || $programSave->rejection_reason === null, 409);
+            $programSave->clearRejection();
+            $programSave->is_approved = 0;
+        }
         Cache::forget("program_details_{$id}");
         $programSave->update([
             'updated_at' => now(),
@@ -351,6 +373,9 @@ class ProgramController extends Controller
             'scholarship_currency' => $request->scholarship_available == 1 ? $request->scholarship_currency : null,
         ]);
         self::forgetProgramStatsCache();
+        if ($request->boolean('resubmit')) {
+            return redirect()->route('manage-program', ['tab' => 'pending'])->with('success', 'Program resubmitted for approval.');
+        }
         return redirect()->route('manage-program')->with('success', 'Program Updated Successfully');
     }
 
@@ -1465,27 +1490,53 @@ public function total_applied_program(Request $request)
   
     public function toggleApproval(Request $request)
     {
+        abort_unless($request->user()->can('approve_program.approve_program_view'), 403);
         $request->validate([
             'id' => 'required|integer',
             'status' => 'required|boolean',
-            'action' => 'nullable|in:reject',
-            'rejection_reason' => 'required_if:action,reject|nullable|string|max:1000',
+            'action' => 'nullable|in:reject,reason',
+            'rejection_reason' => ['required_if:action,reject,reason', 'nullable', 'string', Rule::in(Program::REASONS)],
+            'rejection_note' => 'nullable|string|max:950',
+            'undo' => 'nullable|uuid',
         ]);
-        $item = Program::find($request->id);
 
-        if (!$item) {
-            return response()->json(['message' => 'Item not found'], 404);
-        }
+        $key = 'program.undo.'.$request->user()->id.'.'.$request->id.'.';
+        $token = DB::transaction(function () use ($request, $key) {
+            $item = Program::lockForUpdate()->findOrFail($request->id);
+            $fields = ['is_approved', 'rejection_reason', 'rejection_note', 'rejected_by', 'rejected_at'];
+            $previous = $item->only($fields);
+            $token = null;
 
-        $previous = ['status' => (int) $item->is_approved, 'rejection_reason' => $item->rejection_reason];
-        $item->is_approved = $request->status;
-        $item->rejection_reason = $request->boolean('status') ? null : $request->input('rejection_reason');
-        $item->save();
+            if ($request->filled('undo')) {
+                // Only restore the exact review this staff member just replaced.
+                $snapshot = Cache::pull($key.$request->undo);
+                abort_unless($snapshot && $previous == $snapshot['after'], 409);
+                $item->fill($snapshot['before']);
+            } elseif ($request->filled('action')) {
+                if ($request->action === 'reason') {
+                    abort_if($item->is_approved || $item->rejection_reason === null, 409);
+                } else {
+                    $item->rejected_by = $request->user()->id;
+                    $item->rejected_at = now();
+                }
+                $item->is_approved = 0;
+                $item->rejection_reason = $request->rejection_reason;
+                $item->rejection_note = $request->rejection_note;
+            } else {
+                $item->is_approved = (int) $request->boolean('status');
+                $item->clearRejection();
+            }
+
+            $item->save();
+            if (!$request->filled('undo')) {
+                $token = (string) Str::uuid();
+                Cache::put($key.$token, ['before' => $previous, 'after' => $item->only($fields)], 60);
+            }
+            return $token;
+        });
+
         self::forgetProgramStatsCache();
-
-        return response()->json([
-            'previous' => $previous,
-            'message' => $request->status ? 'Approved Successfully' : 'Unapproved Successfully'
-        ]);
+        Cache::forget("program_details_{$request->id}");
+        return response()->json(['undo' => $token, 'message' => 'Program status updated']);
     }
 }
