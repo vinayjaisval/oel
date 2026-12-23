@@ -1,0 +1,52 @@
+.finance .grid2{display:grid;grid-template-columns:1.6fr 1fr;gap:16px;margin-bottom:16px}
+.finance .svc{list-style:none;margin:0;padding:6px 16px 14px}
+.finance .svc li{display:grid;grid-template-columns:12px 1fr auto;gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid #f1f4f9}
+.finance .svc li:last-child{border-bottom:0}
+.finance .svc .sw{width:10px;height:10px;border-radius:3px}
+.finance .svc .nm{color:var(--tx)}
+.finance .svc .v{font-weight:700;font-variant-numeric:tabular-nums;color:var(--ink);text-align:right}
+.finance .svc .bar{grid-column:2/4;height:6px;border-radius:3px;background:#f1f4f9;overflow:hidden;margin-top:-4px}
+.finance .svc .bar i{display:block;height:100%;border-radius:3px}
+.finance .svc li.zero .nm,.svc li.zero .v{color:#94a3b8;font-weight:500}
+.finance .chart{position:relative;padding:8px 16px 16px}
+.finance .chart{overflow-x:auto}
+.finance .chart svg{display:block;width:100%;height:auto;min-width:560px}
+.finance .legend{display:flex;gap:14px;flex-wrap:wrap;padding:0 16px;font-size:12.5px;color:var(--tx)}
+.finance .legend span{display:inline-flex;align-items:center;gap:6px}
+.finance .legend i{width:10px;height:10px;border-radius:3px}
+.finance .tip{position:absolute;pointer-events:none;background:#0f172a;color:#fff;border-radius:10px;padding:10px 12px;font-size:12.5px;min-width:190px;opacity:0;transition:opacity .1s;z-index:5}
+.finance .tip.show{opacity:1}
+.finance .tip b{display:block;margin-bottom:6px}
+.finance .tip div{display:flex;justify-content:space-between;gap:12px}
+.finance .tip div span{display:inline-flex;gap:6px;align-items:center}
+.finance .tip div i{width:8px;height:8px;border-radius:2px}
+.finance .tip .t{border-top:1px solid rgba(255,255,255,.2);margin-top:6px;padding-top:6px;font-weight:700}
+.finance .linkbtn{border:0;background:none;color:#4f63d8;font-weight:600;cursor:pointer;font-size:13px}
+
+.finance .card{min-width:0;margin-bottom:0}
+.finance .card-h{flex-wrap:wrap}
+.finance .chart{overflow:visible}
+.finance .chart svg{min-width:0}
+.finance .chart [data-month]{cursor:pointer}
+.finance .tip{top:0;visibility:hidden;max-width:100%}
+.finance .tip.show{visibility:visible}
+.finance #monthly-table{padding:16px}
+.finance summary{padding:8px;color:var(--navy);font-weight:600}
+.finance #monthly-table th{white-space:normal}
+.finance .kpi b{font-size:clamp(19px,2vw,28px);overflow-wrap:anywhere}
+.finance .kpi.hero b{font-size:clamp(24px,2.4vw,34px)}
+.finance .svc .v{overflow-wrap:anywhere}
+@media(max-width:1180px){
+    .finance .grid2{grid-template-columns:1fr}
+    .finance .kpis{grid-template-columns:1fr 1fr}
+    .finance .hero{grid-column:1/-1}
+}
+@media(max-width:650px){
+    .finance .kpis{grid-template-columns:1fr}
+    .finance .svc li{grid-template-columns:10px 1fr}
+    .finance .svc .v,.finance .svc .bar{grid-column:2;text-align:left}
+    .finance .chart{padding:10px 4px}
+    .finance .tip{font-size:11px}
+    .finance #monthly-table{padding:4px}
+    .finance #monthly-table td,.finance #monthly-table th{padding:6px}
+}

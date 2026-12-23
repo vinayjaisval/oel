@@ -112,48 +112,57 @@ class AccountingController extends Controller
 
     return $query->where('email', $user->email)->sum('amount');
 }
-    public function index()
+    public function index(Request $request)
     {
-        $query = PaymentsLink::whereHas('payments', function ($query) {
-            $query->where('payment_status', 'success');
-        })
-            // ->whereIn('master_service', [$master_service])
-            ->join('payments', 'payments.fallowp_unique_id', '=', 'payments_link.fallowp_unique_id') // Example join
-            ->sum('payments_link.panding'); // Sum the 'pending_amount' in the 'payments' table
+        $request->validate(['year' => 'nullable|integer|between:1900,2100']);
+        $year = (int) ($request->year ?: now()->year);
+        $due = PaymentsLink::whereHas('payments', fn ($q) => $q->where('payment_status', 'success'))
+            ->join('payments', 'payments.fallowp_unique_id', '=', 'payments_link.fallowp_unique_id')
+            ->sum('payments_link.panding');
 
-        
-        $fees = [
-            'oel_registration_fees' => $this->getFeesByMasterService(1),
-            'university_application_fees' => $this->getFeesByMasterService(2),
-            'course_tution_fees' => $this->getFeesByMasterService(3),
-            'visa_processing_fees' => $this->getFeesByMasterService(4),
-            'embassy_fees' => $this->getFeesByMasterService(5),
-            'accommodation_fees' => $this->getFeesByMasterService(6),
-            'ticket_fees' => $this->getFeesByMasterService(7),
-            'english_test' => $this->getFeesByMasterService(8),
-            'total_amount' => $this->getFeesByMasterService(1) + $this->getFeesByMasterService(2) + $this->getFeesByMasterService(3) + $this->getFeesByMasterService(4) + $this->getFeesByMasterService(5) + $this->getFeesByMasterService(6) + $this->getFeesByMasterService(7) + $this->getFeesByMasterService(8),
-            'panding_amount' => $query
+        $services = [
+            1 => 'OEL Registration', 'University Application', 'Course Tuition', 'Visa Processing',
+            'Embassy', 'Accommodation', 'Ticket', 'English Test',
         ];
-       
-        
-        $feesMonthly = [];
-        for ($i = 1; $i <= 12; $i++) {
-            $feesMonthly[$i] = [
-                'oel_registration_fees' => $this->getFeesByMasterServiceByMonth(1, $i),
-                'university_application_fees' => $this->getFeesByMasterServiceByMonth(2, $i),
-                'course_tution_fees' => $this->getFeesByMasterServiceByMonth(3, $i),
-                'visa_processing_fees' => $this->getFeesByMasterServiceByMonth(4, $i),
-                'embassy_fees' => $this->getFeesByMasterServiceByMonth(5, $i),
-                'accommodation_fees' => $this->getFeesByMasterServiceByMonth(6, $i),
-                'ticket_fees' => $this->getFeesByMasterServiceByMonth(7, $i),
-                'english_test' => $this->getFeesByMasterServiceByMonth(8, $i),
-            ];
+        $colors = [1 => '#257de0', '#f47230', '#9166ce', '#00b894', '#de526e', '#348b99', '#607289', '#f2a600'];
+        $monthly = $totals = [];
+        foreach ($services as $id => $label) {
+            $totals[$id] = $this->getFeesByMasterService($id);
+            foreach (range(1, 12) as $month) {
+                $monthly[$month][$id] = $this->getFeesByMasterServiceByMonth($id, $month, $year);
+            }
         }
+        $current = $year === now()->year ? array_sum($monthly[now()->month]) :
+            collect(array_keys($services))->sum(fn ($id) => $this->getFeesByMasterServiceByMonth($id, now()->month, now()->year));
 
+        $recent = $this->statementBase($request->user())
+            ->where('payments.payment_status', 'success')
+            ->with('paymentLink.master_services')
+            ->select('payments.*', 'student_by_agent.id as lead_id', 'student_by_agent.name as student_name')
+            ->latest('payments.created_at')->orderByDesc('payments.id')->limit(5)->get();
 
-        return view('admin.accounting.index', compact('fees', 'feesMonthly'));
+        return view('admin.accounting.index', compact('year', 'due', 'services', 'colors', 'monthly', 'totals', 'current', 'recent'));
     }
-    
+
+    private function statementBase(User $user)
+    {
+        $query = Payment::query()
+            ->join('student_by_agent', 'student_by_agent.email', '=', 'payments.customer_email')
+            ->where('student_by_agent.lead_status', 7);
+        if ($user->hasRole('agent')) {
+            $query->where(function ($scope) use ($user) {
+                $scope->where(function ($owned) use ($user) {
+                    $owned->where('student_by_agent.added_by_agent_id', $user->id)
+                        ->where('payments.payment_status', 'success');
+                })->orWhereNull('student_by_agent.added_by_agent_id');
+            });
+        }
+        if ($user->hasRole('sub_agent')) {
+            $query->where('student_by_agent.assigned_to', $user->id);
+        }
+        return $query;
+    }
+
      public function student_reviewold(Request $request)
     {
         $user = Auth::user();
