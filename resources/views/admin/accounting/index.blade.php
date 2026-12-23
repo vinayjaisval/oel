@@ -78,10 +78,10 @@
             </div>
             <div id="monthly-table" hidden>
                 @foreach($monthly as $m=>$values)
-                    <details><summary>{{ date('F',mktime(0,0,0,$m,1)) }} · <x-oel.money :amount="array_sum($values)"/></summary>
+                    <details open><summary>{{ date('F',mktime(0,0,0,$m,1)) }} · <x-oel.money :amount="array_sum($values)"/></summary>
                         <table><tbody>
                             @foreach($services as $id=>$label)
-                                <tr><th>{{ $label }}</th><td class="n"><x-oel.money :amount="$values[$id]"/></td></tr>
+                                <tr><th scope="row">{{ $label }}</th><td class="n"><x-oel.money :amount="$values[$id]"/></td></tr>
                             @endforeach
                         </tbody></table>
                     </details>
