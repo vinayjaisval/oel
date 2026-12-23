@@ -57,7 +57,7 @@
         @foreach($tax['parts'] as $label=>$value)
             <div><span>{{ $label }} {{ $tax['rate'] }}%</span><b><x-oel.money :amount="$value"/></b></div>
         @endforeach
-        <div class="g"><span>Total</span><b><x-oel.money :amount="$tax['total']"/></b></div>
+        <div class="g"><span>{{ $due ? 'Total payable' : 'Total paid' }}</span><b><x-oel.money :amount="$tax['total']"/></b></div>
     </div>
     <p class="words">{{ $words }}</p>
     <div class="inv-note">

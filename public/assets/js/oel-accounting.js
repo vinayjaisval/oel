@@ -28,6 +28,22 @@
         }
     });
     root.querySelector('[data-print]')?.addEventListener('click', () => window.print());
+    root.querySelector('[data-reminder]')?.addEventListener('submit', async event => {
+        event.preventDefault();
+        const form = event.target;
+        const button = form.querySelector('button');
+        if (button.disabled) return;
+        button.disabled = true;
+        try {
+            const res = await fetch(form.action, {method:'POST', body:new FormData(form), headers:{Accept:'application/json'}});
+            const data = await res.json();
+            window.OelUI.toast(res.ok ? data.message || 'Payment link sent.' : 'Unable to send payment link.');
+        } catch {
+            window.OelUI.toast('Unable to send payment link.');
+        } finally {
+            button.disabled = false;
+        }
+    });
     function bindChart() {
         const chart = root.querySelector('.chart');
         const table = root.querySelector('#monthly-table');

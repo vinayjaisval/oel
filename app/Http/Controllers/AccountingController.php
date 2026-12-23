@@ -11,6 +11,7 @@ use App\Models\Payment;
 use App\Models\Student;
 use App\Models\StudentByAgent;
 use App\Models\SubService;
+use App\Services\StudentAccount;
 use App\Services\AccountYears;
 use App\Services\InvoiceAmounts;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -117,8 +118,6 @@ class AccountingController extends Controller
 
     return $query->where('email', $user->email)->sum('amount');
 }
-    private const DUE_SQL = "COALESCE(pl.panding,0) > 0 OR COALESCE(payments.payment_status,'') NOT IN ('success','captured','free')";
-
     public function index(Request $request)
     {
         $user = $request->user();
@@ -132,7 +131,7 @@ class AccountingController extends Controller
         $year = $years->selected;
         $counts = $invoices ? $this->statementBase($user)
             ->leftJoin('payments_link as pl', 'pl.fallowp_unique_id', '=', 'payments.fallowp_unique_id')
-            ->selectRaw('COUNT(*) as invoices, COALESCE(SUM(CASE WHEN ('.self::DUE_SQL.') THEN 1 ELSE 0 END),0) as dues')
+            ->selectRaw('COUNT(*) as invoices, COALESCE(SUM(CASE WHEN ('.StudentAccount::DUE_SQL.') THEN 1 ELSE 0 END),0) as dues')
             ->first() : null;
         $tab = $showList ? ($request->status === 'due' ? 'dues' : 'invoices') : 'overview';
         $data = $showList ? $this->statement($request, $years) : $this->overview($request, $year);
@@ -247,7 +246,7 @@ class AccountingController extends Controller
                 $query->orWhereRaw("CONCAT('OEL-', YEAR(student_by_agent.created_at), '-00', student_by_agent.id) LIKE ?", [$pattern]);
             });
         }
-        $dueSql = self::DUE_SQL;
+        $dueSql = StudentAccount::DUE_SQL;
         if ($request->status) {
             $base->whereRaw(($request->status === 'paid' ? 'NOT ' : '')."($dueSql)");
         }
@@ -306,46 +305,38 @@ class AccountingController extends Controller
             abort_unless($student->assigned_to == $user->id, 403);
         }
         $request->validate(['payment'=>'nullable|integer|min:1']);
-        $query = Payment::with('paymentLink.master_services')->where('customer_email', $student->email);
-        if ($owner) {
-            $query->where('user_id', $user->id);
-        }
-        if ($request->filled('payment')) {
-            $query->whereKey($request->payment);
-        } else {
-            $query->where('payment_status','success');
-        }
-        $payments = $query->latest()->get();
-        abort_if($payments->isEmpty(), 403);
+        abort_unless($student->email, 403);
+        $ledger = StudentAccount::payments($student);
+        $payment = $request->filled('payment') ? $ledger->firstWhere('id', (int) $request->payment) : $ledger->first();
+        abort_unless($payment, 403);
         $student->load(['state','assigned_to_user']);
-        $payment = $payments->first();
+        $back = route('accounting',['tab'=>'invoices']);
+        $return = $request->query('return');
+        if (is_string($return) && str_starts_with($return, parse_url(route('accounting'), PHP_URL_PATH).'?')) {
+            $back = $return;
+        }
         $profile = $student->student_user_id
             ? Student::with('province')->where('user_id',$student->student_user_id)->first() : null;
         $state = $profile?->province?->name ?: $student->state?->name;
         $code = InvoiceAmounts::stateCode($state);
         $number = 'OEL-'.$student->created_at->format('Y').'-00'.$student->id;
-        $ids = fn ($row) => array_filter(explode(',', $row->paymentLink?->sub_service ?? ''));
-        $names = SubService::whereIn('id', $payments->flatMap($ids)->unique())->pluck('name','id');
-        $lines = $payments->map(function ($row) use ($ids, $names) {
-            $link = $row->paymentLink;
-            $discount = (float) ($link?->discount ?? 0);
-            $due = (float) ($link?->panding ?? 0);
-            $settled = in_array($row->payment_status, ['success','captured','free'], true);
-            $reference = $link?->razorpay_payment_id ?: (str_starts_with((string)$row->payment_id,'pay_') ? $row->payment_id : null);
-            return [
-                'service' => $link?->master_services?->name ?: ($row->product_name ?: 'Student service'),
-                'tags' => $names->only($ids($row))->values(),
-                'amount' => $row->amount + $discount, 'discount' => $discount, 'total' => $row->amount,
-                'due' => $due > 0 || !$settled, 'settled' => $settled,
-                'reference' => $reference, 'mode' => $row->payment_method ?: ($link?->payment_mode ?: '—'),
-                'date' => $row->created_at->format('d M Y'),
-            ];
-        });
-        $due = $lines->contains('due',true);
+        $ids = array_filter(explode(',', $payment->sub_service ?? ''));
+        $tags = $ids ? SubService::whereIn('id', $ids)->pluck('name') : collect();
+        $discount = (float) $payment->discount;
+        $due = (bool) $payment->is_due;
+        $reference = $payment->razorpay_payment_id ?: (str_starts_with((string)$payment->payment_id,'pay_') ? $payment->payment_id : null);
+        $invoiceTotal = $payment->panding > 0 ? $payment->panding : $payment->amount;
+        $lines = collect([[
+            'service'=>$payment->service, 'tags'=>$tags,
+            'amount'=>$invoiceTotal + $discount, 'discount'=>$discount, 'total'=>$invoiceTotal,
+            'due'=>$due, 'settled'=>!$due && in_array($payment->payment_status, ['success','captured','free'], true),
+            'reference'=>$reference, 'mode'=>$payment->payment_method ?: ($payment->payment_mode ?: '—'),
+            'date'=>$payment->created_at->format('d M Y'),
+        ]]);
         $tax = InvoiceAmounts::split($lines->sum('total'), $code);
         $words = InvoiceAmounts::words($tax['total']);
         $company = config('oel.company');
-        $data = compact('student','profile','state','code','number','lines','due','tax','words','company','payment','staff');
+        $data = compact('student','profile','state','code','number','lines','due','tax','words','company','payment','staff','ledger','back');
         if (!$request->boolean('pdf') && !$request->isMethod('post')) {
             return view('admin.invoice', $data);
         }
