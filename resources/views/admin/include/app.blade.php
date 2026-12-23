@@ -24,6 +24,7 @@
 
     @yield('style')
     <link rel="stylesheet" href="{{ asset('assets/css/oel-ui.css') }}?v={{ filemtime(public_path('assets/css/oel-ui.css')) }}">
+    <script defer src="{{ asset('assets/js/oel-ui.js') }}?v={{ filemtime(public_path('assets/js/oel-ui.js')) }}"></script>
 </head>
 
 <body>
