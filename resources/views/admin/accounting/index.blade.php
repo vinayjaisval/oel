@@ -112,7 +112,7 @@
                         <td>{{ $row->created_at->format('d M Y') }}</td><td data-l="Student">{{ $row->student_name }}</td>
                         <td data-l="Service">{{ $row->paymentLink?->master_services?->name ?? '—' }}</td>
                         <td data-l="Amount"><x-oel.money :amount="$row->amount"/></td>
-                        <td>@can('student_amount.view')<a href="{{ route('view-student-invoice',[$row->lead_id,'payment'=>$row->id]) }}">View</a>@endcan</td>
+                        <td>@if(auth()->user()->can('accounting.view') && auth()->user()->can('student_amount.view'))<a href="{{ route('view-student-invoice',[$row->lead_id,'payment'=>$row->id]) }}">View</a>@endif</td>
                     </tr>
                 @endforeach
             </x-slot:rows>

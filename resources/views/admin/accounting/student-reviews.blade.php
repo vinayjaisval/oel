@@ -84,10 +84,10 @@
                             <td data-l="Amount"><x-oel.money :amount="$item->amount"/></td>
                             <td><span class="pill {{ $item->is_due ? 'p-warn':'p-ok' }}">{{ $item->is_due ? 'Due':'Paid' }}</span></td>
                             <td class="c-a">
-                                @can('student_amount.view')
+                                @if(auth()->user()->can('accounting.view') && auth()->user()->can('student_amount.view'))
                                     <a href="{{ route('view-student-invoice',$params) }}">View</a>
                                     <a href="{{ route('view-student-invoice',$params+['pdf'=>1]) }}">PDF</a>
-                                @endcan
+                                @endif
                             </td>
                         </tr>
                     @endforeach

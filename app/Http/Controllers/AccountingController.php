@@ -139,7 +139,7 @@ class AccountingController extends Controller
         $current = $year === now()->year ? array_sum($monthly[now()->month]) :
             collect(array_keys($services))->sum(fn ($id) => $this->getFeesByMasterServiceByMonth($id, now()->month, now()->year));
 
-        $recent = $this->statementBase($request->user())
+        $recent = !$request->user()->can('accounting.view') ? collect() : $this->statementBase($request->user())
             ->where('payments.payment_status', 'success')
             ->with('paymentLink.master_services')
             ->select('payments.*', 'student_by_agent.id as lead_id', 'student_by_agent.name as student_name')
@@ -306,7 +306,7 @@ class AccountingController extends Controller
     public function student_invoice(Request $request, $id)
     {
         $user = $request->user();
-        $student = StudentByAgent::with(['state','assigned_to_user'])->findOrFail($id);
+        $student = StudentByAgent::findOrFail($id);
         $isStudent = $user->admin_type === 'student' || $user->hasRole('student');
         $owner = $isStudent && (int)$student->student_user_id === (int)$user->id
             && $student->email && strcasecmp($student->email, $user->email) === 0;
@@ -331,6 +331,7 @@ class AccountingController extends Controller
         }
         $payments = $query->latest()->get();
         abort_if($payments->isEmpty(), 403);
+        $student->load(['state','assigned_to_user']);
         $payment = $payments->first();
         $profile = $student->student_user_id
             ? Student::with('province')->where('user_id',$student->student_user_id)->first() : null;
