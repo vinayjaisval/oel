@@ -179,7 +179,7 @@ class AccountingController extends Controller
         $recent = !$hasData || !$request->user()->can('student_amount.view') || !$request->user()->can('accounting.view') ? collect() : $this->statementBase($request->user())
             ->where('payments.payment_status', 'success')
             ->with('paymentLink.master_services')
-            ->select('payments.*', 'student_by_agent.id as lead_id', 'student_by_agent.name as student_name')
+            ->select('payments.*', 'student_by_agent.id as lead_id', 'student_by_agent.student_user_id', 'student_by_agent.name as student_name')
             ->latest('payments.created_at')->orderByDesc('payments.id')->limit(5)->get();
 
         return compact('year', 'due', 'services', 'colors', 'monthly', 'totals', 'current', 'recent', 'hasData');
@@ -206,7 +206,8 @@ class AccountingController extends Controller
 
     public function student_review(Request $request)
     {
-        return redirect()->route('accounting', ['tab'=>'invoices'] + $request->query());
+        $params = array_map(fn ($value) => $value ?? '', $request->query());
+        return redirect()->route('accounting', ['tab'=>'invoices'] + $params);
     }
 
     private function statement(Request $request, AccountYears $years): array
@@ -275,8 +276,8 @@ class AccountingController extends Controller
             : ($month ? 'Invoices in '.Carbon::parse($month.'-01')->format('F Y')
                 : ($filterYear ? "Invoices in $year" : 'All invoices'));
         $students = $rows->leftJoin('master_service as ms', 'ms.id', '=', 'pl.master_service')
-            ->select('payments.*', 'student_by_agent.id as lead_id', 'student_by_agent.name as student_name',
-                'student_by_agent.email', 'student_by_agent.phone_number', 'ms.name as service')
+            ->select('payments.*', 'student_by_agent.id as lead_id', 'student_by_agent.student_user_id', 'student_by_agent.name as student_name',
+                'student_by_agent.email', 'student_by_agent.phone_number', 'ms.name as service','pl.panding as balance')
             ->selectRaw("($dueSql) as is_due, CONCAT('OEL-',YEAR(student_by_agent.created_at),'-00',student_by_agent.id) as invoice")
             ->latest('payments.created_at')->orderByDesc('payments.id')
             ->paginate(in_array((int)$request->per_page, [25,50,100], true) ? (int)$request->per_page : 15);

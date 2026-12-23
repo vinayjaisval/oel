@@ -63,19 +63,34 @@
                 </x-slot:head>
                 <x-slot:rows>
                     @foreach($students as $item)
+                        @php($linked = $item->user_id && in_array((int)$item->user_id, [(int)$item->lead_id,(int)$item->student_user_id], true))
+                        @php($viewable = $linked && auth()->user()->can('accounting.view') && auth()->user()->can('student_amount.view'))
                         @php($params = [$item->lead_id,'payment'=>$item->id,'return'=>request()->getRequestUri()])
                         <tr>
                             <td class="c-x">{{ $students->firstItem()+$loop->index }}</td>
                             <td>{{ $item->created_at->format('d M Y') }}<span class="sub">{{ $item->created_at->format('h:i A') }}</span></td>
-                            <td><a class="strong" href="{{ route('view-student-invoice',$params) }}">{{ $item->student_name }}</a><span class="sub">{{ $item->email }}</span></td>
+                            <td>
+                                @if($viewable)
+                                    <a class="strong" href="{{ route('view-student-invoice',$params) }}">{{ $item->student_name }}</a>
+                                @else
+                                    <span class="strong">{{ $item->student_name }}</span>
+                                @endif
+                                <span class="sub">{{ $item->email }}</span></td>
                             <td data-l="Phone">{{ $item->phone_number }}</td>
                             <td data-l="Invoice">{{ $item->invoice }}<span class="sub">{{ $item->service }}</span></td>
-                            <td data-l="Amount"><x-oel.money :amount="$item->amount"/></td>
+                            <td data-l="Amount">
+                                <x-oel.money :amount="$item->amount"/>
+                                @if($item->balance > 0)
+                                    <span class="sub">Due <x-oel.money :amount="$item->balance"/></span>
+                                @endif
+                            </td>
                             <td><span class="pill {{ $item->is_due ? 'p-warn':'p-ok' }}">{{ $item->is_due ? 'Due':'Paid' }}</span></td>
                             <td class="c-a">
-                                @if(auth()->user()->can('accounting.view') && auth()->user()->can('student_amount.view'))
+                                @if($viewable)
                                     <a href="{{ route('view-student-invoice',$params) }}">View</a>
                                     <a href="{{ route('view-student-invoice',$params+['pdf'=>1]) }}">PDF</a>
+                                @elseif(!$linked)
+                                    <span class="sub">ID mismatch</span>
                                 @endif
                             </td>
                         </tr>

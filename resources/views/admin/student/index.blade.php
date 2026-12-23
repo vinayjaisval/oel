@@ -108,6 +108,11 @@
                     </tr>
                 </thead>
                 <tbody id="lead-list">
+                    @if(request('tab') === 'payments' && request()->filled('student') && $student_profile->isEmpty())
+                        <tr><td colspan="8">No completed student profile is available to you for this account.
+                            <a href="{{ route('accounting',['tab'=>'invoices']) }}">Back to invoices</a>
+                        </td></tr>
+                    @endif
                     @foreach ($student_profile as $item)
                     <tr>
                         <td>{{ $loop->index + (($student_profile->currentPage() - 1) * $student_profile->perPage()) + 1 }}</td>
