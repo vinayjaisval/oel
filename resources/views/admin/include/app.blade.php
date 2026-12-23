@@ -23,6 +23,7 @@
     <link rel="stylesheet" href="{{ asset('assets/css/custom.css') }}">
 
     @yield('style')
+    <link rel="stylesheet" href="{{ asset('assets/css/oel-ui.css') }}?v={{ filemtime(public_path('assets/css/oel-ui.css')) }}">
 </head>
 
 <body>
