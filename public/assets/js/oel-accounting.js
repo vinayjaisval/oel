@@ -19,6 +19,7 @@
             month.value = day.value = '';
         }
     });
+    root.querySelector('[data-print]')?.addEventListener('click', () => window.print());
     const chart = root.querySelector('.chart');
     const table = root.querySelector('#monthly-table');
     if (chart && table) {

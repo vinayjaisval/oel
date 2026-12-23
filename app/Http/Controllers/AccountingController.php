@@ -10,6 +10,10 @@ use App\Models\User;
 use App\Models\Payment;
 use App\Models\Student;
 use App\Models\StudentByAgent;
+use App\Models\SubService;
+use App\Services\InvoiceAmounts;
+use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Support\Facades\Mail;
 use Carbon\Carbon;
 
 class AccountingController extends Controller
@@ -299,32 +303,76 @@ class AccountingController extends Controller
         return view('admin.accounting.student-view', compact('student', 'payments'));
     }
 
-    public function student_invoice($id)
+    public function student_invoice(Request $request, $id)
     {
-
-       $student = StudentByAgent::where('id', $id)->first();
-
-          if (!$student) {
-             
-              $payments = collect();
-            
-              
-          } else {
-              $payments = Payment::with(['PaymentLink' => function ($query) {
-                  $query->with(['master_services' => function ($query) {
-                      $query->select('name', 'id', 'amount', 'created_at', 'updated_at');
-                  }]);
-              }])
-              ->where('payment_status', 'success')
-              ->where('customer_email', $student->email)
-              ->get();
-          }
-
-
-        // dd($payments->PaymentLink);
-        return view('admin.invoice', compact('student', 'payments'));
+        $user = $request->user();
+        $student = StudentByAgent::with(['state','assigned_to_user'])->findOrFail($id);
+        $isStudent = $user->admin_type === 'student' || $user->hasRole('student');
+        $owner = $isStudent && (int)$student->student_user_id === (int)$user->id
+            && $student->email && strcasecmp($student->email, $user->email) === 0;
+        $staff = !$isStudent && $user->can('accounting.view') && $user->can('student_amount.view');
+        abort_unless($owner || $staff, 403);
+        abort_if($request->isMethod('post') && !$staff, 403);
+        if ($user->hasRole('agent')) {
+            abort_if($student->added_by_agent_id !== null && $student->added_by_agent_id != $user->id, 403);
+        }
+        if ($user->hasRole('sub_agent')) {
+            abort_unless($student->assigned_to == $user->id, 403);
+        }
+        $request->validate(['payment'=>'nullable|integer|min:1']);
+        $query = Payment::with('paymentLink.master_services')->where('customer_email', $student->email);
+        if ($owner) {
+            $query->where('user_id', $user->id);
+        }
+        if ($request->filled('payment')) {
+            $query->whereKey($request->payment);
+        } else {
+            $query->where('payment_status','success');
+        }
+        $payments = $query->latest()->get();
+        abort_if($payments->isEmpty(), 403);
+        $payment = $payments->first();
+        $profile = $student->student_user_id
+            ? Student::with('province')->where('user_id',$student->student_user_id)->first() : null;
+        $state = $profile?->province?->name ?: $student->state?->name;
+        $code = InvoiceAmounts::stateCode($state);
+        $number = 'OEL-'.$student->created_at->format('Y').'-00'.$student->id;
+        $ids = fn ($row) => array_filter(explode(',', $row->paymentLink?->sub_service ?? ''));
+        $names = SubService::whereIn('id', $payments->flatMap($ids)->unique())->pluck('name','id');
+        $lines = $payments->map(function ($row) use ($ids, $names) {
+            $link = $row->paymentLink;
+            $discount = (float) ($link?->discount ?? 0);
+            $due = (float) ($link?->panding ?? 0);
+            $settled = in_array($row->payment_status, ['success','captured','free'], true);
+            $reference = $link?->razorpay_payment_id ?: (str_starts_with((string)$row->payment_id,'pay_') ? $row->payment_id : null);
+            return [
+                'service' => $link?->master_services?->name ?: ($row->product_name ?: 'Student service'),
+                'tags' => $names->only($ids($row))->values(),
+                'amount' => $row->amount + $discount, 'discount' => $discount, 'total' => $row->amount,
+                'due' => $due > 0 || !$settled, 'settled' => $settled,
+                'reference' => $reference, 'mode' => $row->payment_method ?: ($link?->payment_mode ?: '—'),
+                'date' => $row->created_at->format('d M Y'),
+            ];
+        });
+        $due = $lines->contains('due',true);
+        $tax = InvoiceAmounts::split($lines->sum('total'), $code);
+        $words = InvoiceAmounts::words($tax['total']);
+        $company = config('oel.company');
+        $data = compact('student','profile','state','code','number','lines','due','tax','words','company','payment','staff');
+        if (!$request->boolean('pdf') && !$request->isMethod('post')) {
+            return view('admin.invoice', $data);
+        }
+        $pdf = Pdf::loadView('admin.accounting.invoice-pdf', $data)->setPaper('a4');
+        if ($request->isMethod('post')) {
+            abort_unless(filter_var($student->email, FILTER_VALIDATE_EMAIL), 422);
+            Mail::raw("Please find your invoice $number attached.", function ($mail) use ($student,$number,$pdf) {
+                $mail->to($student->email)->subject("Invoice $number")
+                    ->attachData($pdf->output(), "$number.pdf", ['mime'=>'application/pdf']);
+            });
+            return back()->with('success','Invoice sent to the student.');
+        }
+        return $pdf->download("$number.pdf");
     }
-
 
     public function due_amount_student(Request $request)
     {

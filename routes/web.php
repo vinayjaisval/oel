@@ -818,6 +818,7 @@ Route::get('check-eligibility', [FrontendController::class, 'check_eligibility']
             Route::get('/student-reviews/{id?}', 'student_view')->name('view-student-reviews');
 
             Route::get('/student-invoice/{id?}', 'student_invoice')->name('view-student-invoice');
+            Route::post('/student-invoice/{id}', 'student_invoice')->middleware('throttle:5,1')->name('accounting.invoice.email');
         });
         Route::prefix('student')->group(function () {
             Route::get('applied-program', [StudentController::class, 'applied_program'])->name('applied-program');
