@@ -34,14 +34,34 @@ class OtherMasterDataController extends Controller
      */
     public function specializations(Request $request)
     {
-        $specilization=Specialisations::when($request->name, function ($query) use ($request) {
+        $query = Specialisations::query();
+        if ($request->filled('name')) {
             $query->where('name', 'like', '%'.$request->name.'%');
-        })
-        ->when($request->status, function ($query) use ($request) {
+        }
+        $counts = (clone $query)->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')->pluck('total', 'status');
+        if ($request->filled('status')) {
             $query->where('status', $request->status);
-        })
-        ->paginate(12);
-        return view('admin.othermaster.specializations.index',compact('specilization'));
+        }
+        $size = (int) $request->query('per_page', 25);
+        $specilization = $query->paginate(in_array($size, [25, 50, 100], true) ? $size : 25);
+        return view('admin.othermaster.specializations.index', compact('specilization', 'counts'));
+    }
+
+    private function specializationData(Request $request, $id = null)
+    {
+        return $request->validate([
+            'name' => ['bail', 'required', 'string', 'min:2', 'max:60', function ($attribute, $value, $fail) use ($id) {
+                $matches = Specialisations::whereRaw('LOWER(name) = LOWER(?)', [$value]);
+                if ($id !== null) {
+                    $matches->where('id', '!=', $id);
+                }
+                if ($matches->exists()) {
+                    $fail('This specialization name is already in use.');
+                }
+            }],
+            'status' => ['required', 'in:0,1'],
+        ]);
     }
 
     public function specializations_create()
@@ -50,11 +70,7 @@ class OtherMasterDataController extends Controller
     }
     public function specializations_store(Request $request)
     {
-        $request->validate([
-            'name' => 'required|max:233',
-            'status'=>'required'
-        ]);
-        $input = $request->except('_token');
+        $input = $this->specializationData($request);
         $input['created_by'] = auth()->user()->id;
         $input['updated_by'] = auth()->user()->id;
         Specialisations::create($input);
@@ -63,21 +79,18 @@ class OtherMasterDataController extends Controller
     }
     public function specializations_edit($id)
     {
-        $specialization = Specialisations::find($id);
+        $specialization = Specialisations::findOrFail($id);
         return view('admin.othermaster.specializations.edit', compact('specialization'));
     }
 
     public function specializations_update(Request $request, $id)
     {
-        $request->validate([
-            'name' => 'required',
-            'status'=>'required'
-        ]);
-        $specialization = Specialisations::find($id);
-        $specialization->name = $request->name;
-        $specialization->status = $request->status;
-        $input['updated_by'] = auth()->user()->id;
-        $specialization->save();
+        $specialization = Specialisations::findOrFail($id);
+        if ($request->expectsJson() && $request->boolean('_status_only')) {
+            $specialization->update($request->validate(['status' => 'required|in:0,1']));
+            return response()->json(['status' => $specialization->status]);
+        }
+        $specialization->update($this->specializationData($request, $specialization->id));
         return redirect()->route('specilization')
             ->with('success', 'Specialization updated successfully');
     }
