@@ -34,7 +34,9 @@
                     <span><i style="background:{{ $colors[$id] }}"></i>{{ $label }}</span>
                 @endforeach
             </div>
-            @php($peak = max(1,max(array_map('array_sum',$monthly))))
+            @php
+                $peak = max(1,max(array_map('array_sum',$monthly)));
+            @endphp
             <div class="chart">
                 <svg viewBox="0 0 600 315" role="group" aria-label="Monthly collections in rupees">
                     @foreach(range(0,4) as $tick)
