@@ -1,173 +1,100 @@
 @extends('admin.include.app')
+@section('style')
+<link rel="stylesheet" href="{{ asset('assets/css/oel-accounting.css') }}?v={{ filemtime(public_path('assets/css/oel-accounting.css')) }}">
+<script defer src="{{ asset('assets/js/oel-accounting.js') }}?v={{ filemtime(public_path('assets/js/oel-accounting.js')) }}"></script>
+@endsection
 @section('main-content')
-
-<div class="row">
-    <div class="card card-buttons">
-        <div class="card-body">
-            <ol class="breadcrumb text-muted mb-0">
-                <li class="breadcrumb-item"><a href="">Student Invoice</a></li>
-            </ol>
-        </div>
-    </div>
-</div>
-<br>
-
-{{-- ======================== SEARCH FILTER ======================== --}}
-<div class="row">
-    <div class="card">
-        <div class="card-body">
-            <form action="{{ route('student-review') }}" method="GET">
-                <div class="row">
-
-                    <div class="col-md-3">
-                        <input type="text" name="first_name" class="form-control"
-                               placeholder="Student Name" value="{{ request()->first_name }}">
-                    </div>
-
-                    <div class="col-md-3">
-                        <input type="email" name="email" class="form-control"
-                               placeholder="Student Email" value="{{ request()->email }}">
-                    </div>
-
-                    <div class="col-md-3">
-                        <input type="text" name="phone_number" class="form-control"
-                               placeholder="Phone" value="{{ request()->phone_number }}">
-                    </div>
-
-                    <div class="col-md-3">
-                        <input type="date" name="day" class="form-control"
-                               value="{{ request()->day }}">
-                    </div>
-
-                    <div class="col-md-3 mt-2">
-                        <input type="month" name="month" class="form-control"
-                               value="{{ request()->month }}">
-                    </div>
-
-                    <div class="col-md-3 mt-2">
-                        <input type="number" name="year" class="form-control"
-                               placeholder="Year"
-                               value="{{ request()->year }}">
-                    </div>
-
-                    <div class="col-md-1 mt-2">
-                        <button class="btn btn-info w-100">
-                            Filter
-                        </button>
-                    </div>
-
-                    <div class="col-md-1 mt-2">
-                        <a href="{{ route('student-review') }}" class="btn btn-secondary w-100">
-                            Reset
-                        </a>
-                    </div>
-
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-
-<br>
-
-@if(request()->day || request()->month || request()->year)
-<div class="row">
-
-    {{-- MONTHLY --}}
-    @if($monthlyTotal->count())
-    <div class="col-md-4">
-        <div class="card">
-            <div class="card-header bg-primary text-white">Monthly</div>
-            <div class="card-body">
-                @foreach($monthlyTotal as $m)
-                    <p>{{ \Carbon\Carbon::parse($m->month.'-01')->format('F Y') }} :
-                        ₹ {{ number_format($m->total,2) }}</p>
-                @endforeach
-            </div>
-        </div>
-    </div>
-    @endif
-
-    {{-- DAILY --}}
-    @if($dailyTotal->count())
-    <div class="col-md-4">
-        <div class="card">
-            <div class="card-header bg-success text-white">Daily</div>
-            <div class="card-body">
-                @foreach($dailyTotal as $d)
-                    <p>{{ \Carbon\Carbon::parse($d->day)->format('d M Y') }} :
-                        ₹ {{ number_format($d->total,2) }}</p>
-                @endforeach
-            </div>
-        </div>
-    </div>
-    @endif
-
-    {{-- YEARLY --}}
-    @if($yearlyTotal->count())
-    <div class="col-md-4">
-        <div class="card">
-            <div class="card-header bg-dark text-white">Yearly</div>
-            <div class="card-body">
-                @foreach($yearlyTotal as $y)
-                    <p>{{ $y->year }} :
-                        ₹ {{ number_format($y->total,2) }}</p>
-                @endforeach
-            </div>
-        </div>
-    </div>
-    @endif
-
-</div>
-@endif
-
-
-<br>
-
-{{-- ======================== STUDENT TABLE ======================== --}}
-<div class="row">
-    <div class="col-md-12">
-        <div class="table-responsive">
-            <table class="table table-striped custom-table mb-0">
-                <thead>
-                    <tr>
-                        <th>S.N</th>
-                        <th>P Date</th>
-                        <th>Name</th>
-                        <th>Email</th>
-                        <th>Phone Number</th>
-                       
-                        @can('student_amount.view')
-                        <th>View</th>
-                        {{--<th>Invoice</th>--}}
-                        @endcan
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach($students as $item)
-                    <tr>
-                        <td>{{ $loop->iteration + ($students->currentPage()-1)*$students->perPage() }}</td>
-                        <td>{{ $item->payment_date }}</td>
-                         <td><a href="{{ route('view-student-reviews',$item->id) }}">{{ $item->name }}</a></td>
-                        <td>{{ $item->email }}</td>
-                        <td>{{ $item->phone_number }}</td>
-                        
-                        @can('student_amount.view')
-                        {{--<td><a href="{{ route('view-student-reviews',$item->id) }}" class="btn btn-info"><i class="fa-solid fa-eye"></i></a></td>--}}
-                        <td><a href="{{ route('view-student-invoice',$item->id) }}" class="btn "><i class="fa-solid fa-eye"></i></a></td>
-                        @endcan
-                    </tr>
+<div class="oel-ui finance">
+    <x-oel.page-header crumb="Finance" title="Statement" subtitle="Find invoices and review collections by period.">
+        <x-slot:actions><a class="btn" href="{{ route('accounting') }}">Accounting</a></x-slot:actions>
+    </x-oel.page-header>
+    <div data-list>
+        <div class="card filters">
+            <x-oel.filter-bar name="q" placeholder="Name, email, phone or invoice no.">
+                <select class="sel" name="year" aria-label="Year">
+                    <option value="">All years</option>
+                    @foreach(range(max($year,now()->year),min($year,now()->year-10)) as $option)
+                        <option @selected(($month || request('year')) && $year==$option)>{{ $option }}</option>
                     @endforeach
-                </tbody>
-            </table>
-
-            <div class="row mt-3">
-                <div class="col-md-12 text-center">
-                    {{ $students->withQueryString()->links() }}
-                </div>
+                </select>
+                <input class="in" type="month" name="month" aria-label="Month" value="{{ $month }}">
+                <input class="in" type="date" name="day" aria-label="Day" value="{{ $day }}">
+                <select class="sel" name="status" aria-label="Status">
+                    <option value="">All statuses</option>
+                    <option value="paid" @selected(request('status')==='paid')>Paid</option>
+                    <option value="due" @selected(request('status')==='due')>Due</option>
+                </select>
+                <a class="reset" href="{{ route('student-review') }}" data-period>Reset</a>
+                @foreach(['first_name','email','phone_number'] as $legacy)
+                    @if(request()->filled($legacy))
+                        <a data-period href="{{ request()->fullUrlWithoutQuery([$legacy,'page']) }}">{{ request($legacy) }} ×</a>
+                    @endif
+                @endforeach
+            </x-oel.filter-bar>
+        </div>
+        <div class="sumg">
+            <div class="sc-col">
+                @foreach($cards as $key=>[$caption,$summary])
+                    <div class="sc {{ $loop->last ? 'act':'' }}" data-summary="{{ $key }}">
+                        <small>{{ $caption }}
+                            @if($key !== 'year' || request('year') || $month)
+                                @php($clear = array_slice(['year','month','day','page'],array_search($key,['year','month','day'])))
+                                <a class="x" data-period aria-label="Clear {{ $key }}" title="Clear {{ $key }}"
+                                   href="{{ route('student-review',array_diff_key(array_merge(request()->query(),compact('year','month')),array_flip($clear))) }}">×</a>
+                            @endif
+                        </small>
+                        <b><x-oel.money :amount="$summary->total"/></b>
+                        <span>{{ $summary->invoices }} {{ Str::plural('invoice',$summary->invoices) }}</span>
+                    </div>
+                @endforeach
             </div>
+            <div class="card daily">
+                <div class="card-h"><h2>Daily collection · {{ $month ? \Carbon\Carbon::parse($month.'-01')->format('F Y') : $year }}</h2></div>
+                @php($peak = max(1,$daily->max('total')))
+                <ul>
+                    @forelse($daily as $date)
+                        @php($target = $date->day === $day ? null : $date->day)
+                        <li><a data-period aria-current="{{ $target ? 'false':'date' }}"
+                            href="{{ request()->fullUrlWithQuery(['year'=>$year,'month'=>substr($date->day,0,7),'day'=>$target,'page'=>null]) }}">
+                            <span>{{ \Carbon\Carbon::parse($date->day)->format('d M') }}</span>
+                            <span class="db"><i style="width:{{ 100*$date->total/$peak }}%"></i></span>
+                            <span class="dv"><x-oel.money :amount="$date->total"/></span><span class="dc">{{ $date->invoices }}</span>
+                        </a></li>
+                    @empty
+                        <li class="none">No collections for this period.</li>
+                    @endforelse
+                </ul>
+            </div>
+        </div>
+        <div class="card">
+            <div class="card-h"><h2>{{ $title }}</h2><span class="cnt">{{ $students->total() }}</span></div>
+            <x-oel.table :empty="$students->isEmpty()" columns="8" message="No invoices match these filters">
+                <x-slot:head>
+                    <th class="c-x">#</th><th>Date</th><th>Student</th><th>Phone</th><th>Invoice no.</th><th>Amount</th><th>Status</th><th>Actions</th>
+                </x-slot:head>
+                <x-slot:rows>
+                    @foreach($students as $item)
+                        @php($params = [$item->lead_id,'payment'=>$item->id])
+                        <tr>
+                            <td class="c-x">{{ $students->firstItem()+$loop->index }}</td>
+                            <td>{{ $item->created_at->format('d M Y') }}<span class="sub">{{ $item->created_at->format('h:i A') }}</span></td>
+                            <td><a class="strong" href="{{ route('view-student-reviews',$item->lead_id) }}">{{ $item->student_name }}</a><span class="sub">{{ $item->email }}</span></td>
+                            <td data-l="Phone">{{ $item->phone_number }}</td>
+                            <td data-l="Invoice">{{ $item->invoice }}<span class="sub">{{ $item->service }}</span></td>
+                            <td data-l="Amount"><x-oel.money :amount="$item->amount"/></td>
+                            <td><span class="pill {{ $item->is_due ? 'p-warn':'p-ok' }}">{{ $item->is_due ? 'Due':'Paid' }}</span></td>
+                            <td class="c-a">
+                                @can('student_amount.view')
+                                    <a href="{{ route('view-student-invoice',$params) }}">View</a>
+                                    <a href="{{ route('view-student-invoice',$params+['pdf'=>1]) }}">PDF</a>
+                                @endcan
+                            </td>
+                        </tr>
+                    @endforeach
+                </x-slot:rows>
+            </x-oel.table>
+            <x-oel.pagination :items="$students" :sizes="[15,25,50,100]"/>
         </div>
     </div>
 </div>
-
 @endsection

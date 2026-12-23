@@ -216,140 +216,72 @@ class AccountingController extends Controller
         return view('admin.accounting.student-reviews', compact('students'));
     }
   
-  public function student_review(Request $request)
-{
-    $user = Auth::user();
+    public function student_review(Request $request)
+    {
+        $request->validate([
+            'day' => 'nullable|date_format:Y-m-d', 'month' => 'nullable|date_format:Y-m',
+            'year' => 'nullable|integer|between:1900,2100', 'status' => 'nullable|in:paid,due',
+            'q' => 'nullable|string', 'first_name' => 'nullable|string',
+            'email' => 'nullable|string', 'phone_number' => 'nullable|string',
+        ]);
+        $day = $request->day;
+        $month = $request->month ?: ($day ? substr($day, 0, 7) : null);
+        $year = (int) ($request->year ?: ($month ? substr($month, 0, 4) : now()->year));
+        $base = $this->statementBase($request->user())
+            ->leftJoin('payments_link as pl', 'pl.fallowp_unique_id', '=', 'payments.fallowp_unique_id');
 
-    // ===================== STUDENT TABLE QUERY =====================
-    $studentsQuery = Payment::query()
-        ->join('student_by_agent', 'student_by_agent.email', '=', 'payments.customer_email')
-        ->where('student_by_agent.lead_status', 7);
-
-    // Role Filters
-    if ($user->hasRole('agent')) {
-        $studentsQuery->where(function ($q) use ($user) {
-            $q->where(function ($qq) use ($user) {
-                $qq->where('student_by_agent.added_by_agent_id', $user->id)
-                    ->where('payments.payment_status', 'success');
-            })->orWhereNull('student_by_agent.added_by_agent_id');
-        });
-    }
-
-    if ($user->hasRole('sub_agent')) {
-        $studentsQuery->where('student_by_agent.assigned_to', $user->id);
-    }
-
-    // Search Filters
-    if ($request->first_name) {
-        $studentsQuery->where('student_by_agent.name', 'like', '%' . $request->first_name . '%');
-    }
-
-    if ($request->email) {
-        $studentsQuery->where('student_by_agent.email', 'like', '%' . $request->email . '%');
-    }
-
-    if ($request->phone_number) {
-        $studentsQuery->where('student_by_agent.phone_number', 'like', '%' . $request->phone_number . '%');
-    }
-
-    if ($request->day) {
-        $studentsQuery->whereDate('payments.created_at', $request->day);
-    }
-
-    if ($request->month) {
-        $studentsQuery->whereMonth('payments.created_at', \Carbon\Carbon::parse($request->month)->month)
-            ->whereYear('payments.created_at', \Carbon\Carbon::parse($request->month)->year);
-    }
-
-    if ($request->year) {
-        $studentsQuery->whereYear('payments.created_at', $request->year);
-    }
-
-    $students = $studentsQuery
-        ->select('student_by_agent.*', 'payments.amount', 'payments.created_at as payment_date')
-        ->orderBy('payments.created_at', 'DESC')
-        ->paginate(15);
-
-    // ===================== TOTALS =====================
-    $dailyTotal = collect();
-    $monthlyTotal = collect();
-    $yearlyTotal = collect();
-
-    if ($request->day || $request->month || $request->year) {
-
-        $totalQuery = Payment::query()
-            ->join('student_by_agent', 'student_by_agent.email', '=', 'payments.customer_email')
-            ->where('student_by_agent.lead_status', 7);
-
-        // Role Filters
-        if ($user->hasRole('agent')) {
-            $totalQuery->where(function ($q) use ($user) {
-                $q->where(function ($qq) use ($user) {
-                    $qq->where('student_by_agent.added_by_agent_id', $user->id)
-                        ->where('payments.payment_status', 'success');
-                })->orWhereNull('student_by_agent.added_by_agent_id');
+        $fields = ['first_name'=>'student_by_agent.name', 'email'=>'student_by_agent.email',
+            'phone_number'=>'student_by_agent.phone_number'];
+        foreach ($fields as $key => $column) {
+            if ($request->filled($key)) {
+                $base->where($column, 'like', '%'.$request->input($key).'%');
+            }
+        }
+        if ($request->filled('q')) {
+            $base->where(function ($query) use ($fields, $request) {
+                $pattern = '%'.$request->q.'%';
+                foreach ($fields as $column) {
+                    $query->orWhere($column, 'like', $pattern);
+                }
+                $query->orWhereRaw("CONCAT('OEL-', YEAR(student_by_agent.created_at), '-00', student_by_agent.id) LIKE ?", [$pattern]);
             });
         }
-
-        if ($user->hasRole('sub_agent')) {
-            $totalQuery->where('student_by_agent.assigned_to', $user->id);
+        $dueSql = "COALESCE(pl.panding,0) > 0 OR COALESCE(payments.payment_status,'') NOT IN ('success','captured','free')";
+        if ($request->status) {
+            $base->whereRaw(($request->status === 'paid' ? 'NOT ' : '')."($dueSql)");
         }
-
-        // Same Filters
-        if ($request->first_name) {
-            $totalQuery->where('student_by_agent.name', 'like', '%' . $request->first_name . '%');
+        $annual = (clone $base)->whereYear('payments.created_at', $year);
+        $period = clone $annual;
+        if ($month) {
+            $period->whereMonth('payments.created_at', substr($month, 5))
+                ->whereYear('payments.created_at', substr($month, 0, 4));
         }
-
-        if ($request->email) {
-            $totalQuery->where('student_by_agent.email', 'like', '%' . $request->email . '%');
+        $daily = (clone $period)->selectRaw('DATE(payments.created_at) as day, SUM(payments.amount) as total, COUNT(*) as invoices')
+            ->groupByRaw('DATE(payments.created_at)')->orderByDesc('day')
+            ->when(!$month, fn ($q) => $q->limit(31))->get();
+        $summary = fn ($query) => (clone $query)
+            ->selectRaw('COALESCE(SUM(payments.amount),0) as total, COUNT(*) as invoices')->first();
+        $cards = ['year' => ["Year · $year", $summary($annual)]];
+        if ($month) {
+            $cards['month'] = ['Month · '.Carbon::parse($month.'-01')->format('F Y'), $summary($period)];
         }
-
-        if ($request->phone_number) {
-            $totalQuery->where('student_by_agent.phone_number', 'like', '%' . $request->phone_number . '%');
+        if ($day) {
+            $period->whereDate('payments.created_at', $day);
+            $cards['day'] = ['Day · '.Carbon::parse($day)->format('d M Y'), $summary($period)];
         }
-
-        if ($request->day) {
-            $totalQuery->whereDate('payments.created_at', $request->day);
-        }
-
-        if ($request->month) {
-            $totalQuery->whereMonth('payments.created_at', \Carbon\Carbon::parse($request->month)->month)
-                ->whereYear('payments.created_at', \Carbon\Carbon::parse($request->month)->year);
-        }
-
-        if ($request->year) {
-            $totalQuery->whereYear('payments.created_at', $request->year);
-        }
-
-        // Daily Total
-        $dailyTotal = (clone $totalQuery)
-            ->selectRaw('DATE(payments.created_at) as day, SUM(payments.amount) as total')
-            ->groupBy('day')
-            ->orderBy('day', 'DESC')
-            ->get();
-
-        // Monthly Total
-        $monthlyTotal = (clone $totalQuery)
-            ->selectRaw("DATE_FORMAT(payments.created_at,'%Y-%m') as month, SUM(payments.amount) as total")
-            ->groupBy('month')
-            ->orderBy('month', 'DESC')
-            ->get();
-
-        // Yearly Total
-        $yearlyTotal = (clone $totalQuery)
-            ->selectRaw("YEAR(payments.created_at) as year, SUM(payments.amount) as total")
-            ->groupBy('year')
-            ->orderBy('year', 'DESC')
-            ->get();
+        // Keep the unfiltered legacy list across years until a period is selected.
+        $rows = $request->year || $month ? $period : $base;
+        $title = $day ? 'Invoices on '.Carbon::parse($day)->format('d M Y')
+            : ($month ? 'Invoices in '.Carbon::parse($month.'-01')->format('F Y')
+                : ($request->year ? "Invoices in $year" : 'All invoices'));
+        $students = $rows->leftJoin('master_service as ms', 'ms.id', '=', 'pl.master_service')
+            ->select('payments.*', 'student_by_agent.id as lead_id', 'student_by_agent.name as student_name',
+                'student_by_agent.email', 'student_by_agent.phone_number', 'ms.name as service')
+            ->selectRaw("($dueSql) as is_due, CONCAT('OEL-',YEAR(student_by_agent.created_at),'-00',student_by_agent.id) as invoice")
+            ->latest('payments.created_at')->orderByDesc('payments.id')
+            ->paginate(in_array((int)$request->per_page, [25,50,100], true) ? (int)$request->per_page : 15);
+        return view('admin.accounting.student-reviews', compact('students','year','month','day','daily','cards','title'));
     }
-
-    return view('admin.accounting.student-reviews', compact(
-        'students',
-        'dailyTotal',
-        'monthlyTotal',
-        'yearlyTotal'
-    ));
-}
 
     public function student_view($id)
     {

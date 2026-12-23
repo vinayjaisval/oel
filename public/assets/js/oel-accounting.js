@@ -2,6 +2,23 @@
     const root = document.querySelector('.oel-ui.finance');
     if (!root) return;
     root.querySelector('[data-chart-year]')?.addEventListener('change', e => e.target.form.requestSubmit());
+    // Update linked period controls before the document-level AJAX handler.
+    root.addEventListener('change', ({target}) => {
+        const form = target.closest('[data-filters]');
+        if (!form) return;
+        const {year, month, day} = form.elements;
+        if (!year || !month || !day) return;
+        if (target === day && day.value) month.value = day.value.slice(0,7);
+        if (target === month && !day.value.startsWith(month.value || '-')) day.value = '';
+        if ((target === month || target === day) && month.value) {
+            const y = month.value.slice(0,4);
+            if (![...year.options].some(option => option.value === y)) year.add(new Option(y,y));
+            year.value = y;
+        }
+        if (target === year && (!year.value || !month.value.startsWith(year.value))) {
+            month.value = day.value = '';
+        }
+    });
     const chart = root.querySelector('.chart');
     const table = root.querySelector('#monthly-table');
     if (chart && table) {

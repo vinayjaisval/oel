@@ -1,4 +1,4 @@
-@props(['items'])
+@props(['items','sizes'=>[25,50,100]])
 @php
     $items->withQueryString();
     $current = $items->currentPage();
@@ -8,7 +8,7 @@
     <span aria-live="polite">{{ $items->firstItem() ?? 0 }}–{{ $items->lastItem() ?? 0 }} of {{ $items->total() }}</span>
     <span class="sp"></span>
     <select class="sel" data-size aria-label="Rows per page">
-        @foreach([25,50,100] as $size)
+        @foreach($sizes as $size)
             <option value="{{ $size }}" @selected($items->perPage() == $size)>{{ $size }} per page</option>
         @endforeach
     </select>

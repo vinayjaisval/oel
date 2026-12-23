@@ -144,6 +144,11 @@
         }
     });
     document.addEventListener('click', event => {
+        const link = event.target.closest('.oel-ui [data-list] a[data-period]');
+        if (link && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+            event.preventDefault();
+            return reload(link.href, 'push');
+        }
         const el = event.target.closest('button,[data-more]');
         if (!el?.closest('.oel-ui')) return;
         if (el.matches('[data-page]')) reload(el.dataset.page, 'push');
