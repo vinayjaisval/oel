@@ -1,108 +1,51 @@
 @extends('admin.include.app')
 @section('main-content')
-<div class="row">
-    <div class="card card-buttons">
-        <div class="card-body">
-            <div class="row">
-                <div class="col-md-8">
-                    <ol class="breadcrumb text-muted mb-0">
-                        <li class="breadcrumb-item">
-                        <a href="{{route('dashboard')}}"> Dashboard</a>
-                        </li>
-                        <li class="breadcrumb-item text-muted">
-                            Manage Specialisations
-                        </li>
-                    </ol>
-                </div>
-                @can('specializations.create')
-                <div class="col-md-4">
-                    <a href="{{ route('create-specilization') }}" class="btn add-btn float-end">
-                        <i class="las la-plus"></i>Create New Specialisations</a>
-                </div>
-                @endcan
+<div class="oel-ui" data-flash="{{ session('success') }}">
+    <x-oel.page-header crumb="Settings" title="Specializations" subtitle="Used for counsellor skills and services.">
+        <x-slot:actions>
+            <a class="btn pri" href="{{ route('create-specilization') }}"><x-oel.icon name="plus"/>Add specialization</a>
+        </x-slot:actions>
+    </x-oel.page-header>
+    <div class="card" data-list>
+        <x-oel.filter-bar>
+            <div class="seg" role="group" aria-label="Status">
+                @foreach([''=>'All',1=>'Active',0=>'Inactive'] as $key=>$label)
+                    <button type="button" data-chip name="status" value="{{ $key }}"
+                        aria-pressed="{{ (string)request('status') === (string)$key ? 'true':'false' }}">
+                        {{ $label }}<b>{{ $key === '' ? $counts->sum() : $counts->get($key,0) }}</b>
+                    </button>
+                @endforeach
             </div>
-        </div>
-    </div>
-</div>
-<br>
-<div class="row">
-    <div class="card-group mb-3">
-        <div class="card">
-            <div class="card-body myform">
-                <form id="eudcation" action="{{route('specilization')}}" method="get">
-                    <div class="row d-flex justify-content-start align-items-center">
-                        <div class="col-md-5 ps-3">
-                            <div class="form-floating ">
-                                <input id="lead-total_credits" name="name" type="text" class="form-control " placeholder="NAME">
-                                <label for="lead-total_credits" class="form-label">NAME</label>
-                            </div>
-                        </div>
-                        <div class="col-md-4">
-                            <div class="row ">
-                            <div class="col ps-2">
-                                <button type="submit" class="btn btn-info w-100 float-end" id="submit" value="1">Search</button>
-                            </div>
-                            <div class="col ps-2 float-start">
-                                <a href="{{route('specilization')}}" class="btn btn-info w-100">
-                                    Reset
-                                </a>
-                            </div>
-                            </div>
-                        </div>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </div>
-</div>
-
-<div class="row">
-    <div class="col-md-12">
-        @if (session('success'))
-        <div class="alert alert-success">
-            {{ session('success') }}
-        </div>
-        @endif
-        <div class="table-responsive">
-            <table class="table table-striped custom-table mb-0">
-                <thead>
+        </x-oel.filter-bar>
+        <x-oel.table :empty="$specilization->isEmpty()" columns="5">
+            <x-slot:head>
+                <th class="c-x">#</th><th>Name</th><th>Status</th><th>Last updated</th><th class="n">Actions</th>
+            </x-slot:head>
+            <x-slot:rows>
+                @foreach($specilization as $item)
                     <tr>
-                        <th>S.N</th>
-                        <th>NAME</th>
-                        <th>Status</th>
-                        @can('specializations.update')
-                        <th>Edit</th>
-                        @endcan
-                        @can('specializations.delete')
-                        <th>Delete</th>
-                        @endcan
+                        <td class="c-x">{{ $specilization->firstItem()+$loop->index }}</td>
+                        <td><span class="strong">{{ $item->name }}</span></td>
+                        <td>
+                            <x-oel.status-toggle :label="$item->name" :value="$item->status" :url="route('update-specilization',$item->id)">
+                                <input type="hidden" name="_status_only" value="1">
+                            </x-oel.status-toggle>
+                        </td>
+                        <td data-l="Updated">{{ $item->updated_at?->format('d M Y') ?? '—' }}</td>
+                        <td class="c-a">
+                            <x-oel.row-actions :label="$item->name" :edit="route('edit-specilization',$item->id)"
+                                :delete="route('delete-specilization',$item->id)" method="GET"/>
+                        </td>
                     </tr>
-                </thead>
-                <tbody id="tableBody">
-                    @foreach ($specilization as $item)
-                    <tr>
-                        <td>{{ $loop->index + (($specilization->currentPage() - 1) * $specilization->perPage()) + 1 }}</td>
-                        <td class="text-wrap">{{ $item->name }}</td>
-                        <td>{{ $item->status == 1 ? 'Active' : 'Inactive' }}</td>
-                        @can('specializations.update')
-                        <td><a href="{{route('edit-specilization',$item->id)}}" class="btn btn-info"><i class="fa-solid fa-pen"></i></a></td>
-                        @endcan
-                        @can('specializations.delete')
-                        <td><a href="{{route('delete-specilization',$item->id)}}" class="btn btn-warning"><i class="fa-solid fa-trash"></i></a></td>
-                        @endcan
-                    </tr>
-                    @endforeach
-                </tbody>
-            </table>
-            <div class="row">
-                <div class="col-sm-12 col-md-12">
-                    <div class="dataTables_paginate paging_simple_numbers" id="pagination">
-                        {{$specilization->withQueryString()->links()}}
-                    </div>
-                </div>
-            </div>
-        </div>
+                @endforeach
+            </x-slot:rows>
+            <x-slot:emptyState>
+                <b>No specializations found</b><br><br>
+                <a class="btn pri" href="{{ route('create-specilization') }}"><x-oel.icon name="plus"/>Add specialization</a>
+            </x-slot:emptyState>
+        </x-oel.table>
+        <x-oel.pagination :items="$specilization"/>
     </div>
+    <x-oel.confirm-delete/>
 </div>
 @endsection
-@section('scripts')
