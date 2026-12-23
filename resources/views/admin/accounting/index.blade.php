@@ -1,31 +1,17 @@
-@extends('admin.include.app')
-@section('style')
-<link rel="stylesheet" href="{{ asset('assets/css/oel-accounting.css') }}?v={{ filemtime(public_path('assets/css/oel-accounting.css')) }}">
-<script defer src="{{ asset('assets/js/oel-accounting.js') }}?v={{ filemtime(public_path('assets/js/oel-accounting.js')) }}"></script>
-@endsection
-@section('main-content')
-<div class="oel-ui finance">
-    <x-oel.page-header crumb="Finance" title="Accounting" subtitle="Money collected from students, by service and month.">
-        <x-slot:actions>
-            <form method="get">
-                <select name="year" class="sel" aria-label="Monthly collection year" data-chart-year>
-                    @foreach(range(max($year,now()->year),min($year,now()->year-10)) as $option)
-                        <option @selected($option==$year)>{{ $option }}</option>
-                    @endforeach
-                </select>
-            </form>
-        </x-slot:actions>
-    </x-oel.page-header>
     <div class="kpis">
         <x-oel.kpi class="hero" label="Total collected" detail="All time · Across eight services"><x-oel.money :amount="array_sum($totals)"/></x-oel.kpi>
         <x-oel.kpi class="due" label="Due amount">
             <x-oel.money :amount="$due"/>
-            <x-slot:detail><a href="{{ route('student-review',['status'=>'due']) }}">See who owes →</a></x-slot:detail>
+            <x-slot:detail>@if($invoices)<a data-period href="{{ route('accounting',['tab'=>'invoices','status'=>'due']) }}">See who owes →</a>@endif</x-slot:detail>
         </x-oel.kpi>
         <x-oel.kpi label="This month" :detail="now()->format('F Y')"><x-oel.money :amount="$current"/></x-oel.kpi>
     </div>
     <div class="grid2">
         <div class="card">
+            @if(!$hasData)
+                <div class="card-h"><h2>Monthly collection · {{ $year }}</h2></div>
+                <div class="empty">No collection in {{ $year }} yet</div>
+            @else
             <div class="card-h"><h2>Monthly collection · {{ $year }}</h2><span class="sp"></span>
                 <button type="button" class="linkbtn" data-chart-switch aria-expanded="false" aria-controls="monthly-table">Show as table</button>
             </div>
@@ -87,6 +73,7 @@
                     </details>
                 @endforeach
             </div>
+            @endif
         </div>
         <div class="card"><div class="card-h"><h2>By service</h2></div>
             <ul class="svc">
@@ -102,8 +89,9 @@
             </ul>
         </div>
     </div>
+    @if($invoices)
     <div class="card">
-        <div class="card-h"><h2>Recent invoices</h2><span class="sp"></span><a href="{{ route('student-review') }}">View all →</a></div>
+        <div class="card-h"><h2>Recent invoices</h2><span class="sp"></span><a data-period href="{{ route('accounting',['tab'=>'invoices']) }}">View all →</a></div>
         <x-oel.table :empty="$recent->isEmpty()" columns="5" message="No recent invoices">
             <x-slot:head><th>Date</th><th>Student</th><th>Service</th><th>Amount</th><th>Action</th></x-slot:head>
             <x-slot:rows>
@@ -118,5 +106,4 @@
             </x-slot:rows>
         </x-oel.table>
     </div>
-</div>
-@endsection
+    @endif

@@ -22,7 +22,7 @@
         root.append(box);
         setTimeout(() => box.remove(), undo ? 5000 : 3000);
     }
-    window.OelUI = {toast};
+    window.OelUI = {toast, reload};
 
     async function reload(url, mode) {
         const current = list();
@@ -35,13 +35,14 @@
             const response = await fetch(url, {signal:controller.signal, headers:{'X-Requested-With':'XMLHttpRequest'}});
             if (!response.ok) throw Error();
             const next = new DOMParser().parseFromString(await response.text(), 'text/html')
-                .querySelector('.oel-ui [data-list]');
+                .querySelector('.oel-ui [data-list], [data-accounts][data-list]');
             if (controller.signal.aborted) return;
             if (!next) return location.assign(url);
             const input = current.querySelector('[data-search]');
             const focused = input && input === document.activeElement;
             const caret = input?.selectionStart;
             current.replaceWith(next);
+            next.dispatchEvent(new CustomEvent("oel:loaded", {bubbles:true}));
             if (mode) history[mode + 'State'](null, '', url);
             if (focused) {
                 const field = next.querySelector('[data-search]');

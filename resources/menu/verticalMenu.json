@@ -482,26 +482,13 @@
             "permission": "scholorship.view"
         },
         {
-            "name": "Accounting",
+            "name": "Accounts",
+            "url": "/accounting/dashboard",
             "icon": "menu-icon tf-icons las la-briefcase",
             "slug": "accounting",
             "permission": [
                 "account_dashboard.view",
                 "student_amount.view"
-            ],
-            "submenu": [
-                {
-                    "url": "/accounting/dashboard",
-                    "name": "Dashboard",
-                    "slug": "accounting-dashboard",
-                    "permission": "account_dashboard.view"
-                },
-                {
-                    "url": "/accounting/student-review",
-                    "name": "Statement",
-                    "slug": "accounting-student-review",
-                    "permission": "student_amount.view"
-                }
             ]
         },
         {

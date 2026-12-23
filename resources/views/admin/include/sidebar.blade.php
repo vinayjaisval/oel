@@ -29,6 +29,9 @@
                         @continue
                     @endif
                     <ul class="sidebar-vertical ">
+                        @if(($menu->slug ?? '') === 'accounting')
+                            <li class="menu-title"><span>Finance</span></li>
+                        @endif
                         @if (empty($menu->submenu))
                         <li>
                             <a href="{{ isset($menu->url) ? url($menu->url) : 'javascript:void(0);' }}">
