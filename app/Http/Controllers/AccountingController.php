@@ -11,6 +11,7 @@ use App\Models\Payment;
 use App\Models\Student;
 use App\Models\StudentByAgent;
 use App\Models\SubService;
+use App\Services\AccountYears;
 use App\Services\InvoiceAmounts;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Support\Facades\Mail;
@@ -116,11 +117,48 @@ class AccountingController extends Controller
 
     return $query->where('email', $user->email)->sum('amount');
 }
+    private const DUE_SQL = "COALESCE(pl.panding,0) > 0 OR COALESCE(payments.payment_status,'') NOT IN ('success','captured','free')";
+
     public function index(Request $request)
     {
-        $request->validate(['year' => 'nullable|integer|between:1900,2100']);
-        $year = (int) ($request->year ?: now()->year);
-        $due = PaymentsLink::whereHas('payments', fn ($q) => $q->where('payment_status', 'success'))
+        $user = $request->user();
+        $overview = $user->can('account_dashboard.view');
+        $invoices = $user->can('student_amount.view');
+        abort_unless($overview || $invoices, 403);
+        $showList = $request->query('tab') === 'invoices' || !$overview;
+        abort_if($showList && !$invoices, 403);
+
+        $years = new AccountYears($request->query('year'));
+        $year = $years->selected;
+        $counts = $invoices ? $this->statementBase($user)
+            ->leftJoin('payments_link as pl', 'pl.fallowp_unique_id', '=', 'payments.fallowp_unique_id')
+            ->selectRaw('COUNT(*) as invoices, COALESCE(SUM(CASE WHEN ('.self::DUE_SQL.') THEN 1 ELSE 0 END),0) as dues')
+            ->first() : null;
+        $tab = $showList ? ($request->status === 'due' ? 'dues' : 'invoices') : 'overview';
+        $data = $showList ? $this->statement($request, $years) : $this->overview($request, $year);
+        if (!$showList && $request->query('export') === 'csv') {
+            return $this->export($year, $data['services'], $data['monthly']);
+        }
+        $data += compact('tab', 'years', 'counts', 'overview', 'invoices');
+        return view($request->ajax() ? 'admin.accounting.tabs' : 'admin.accounting.accounts', $data);
+    }
+
+    private function export(int $year, array $services, array $monthly)
+    {
+        return response()->streamDownload(function () use ($services, $monthly, $year) {
+            $out = fopen('php://output', 'w');
+            fputcsv($out, array_merge(['Month'], $services, ['Total (INR)']));
+            foreach ($monthly as $month => $values) {
+                fputcsv($out, array_merge([sprintf('%04d-%02d', $year, $month)], $values, [array_sum($values)]));
+            }
+            fclose($out);
+        }, "accounts-$year.csv", ['Content-Type' => 'text/csv; charset=UTF-8']);
+    }
+
+    private function overview(Request $request, int $year): array
+    {
+        $hasData = Payment::whereYear('created_at', $year)->exists();
+        $due = !$hasData ? 0 : PaymentsLink::whereHas('payments', fn ($q) => $q->where('payment_status', 'success'))
             ->join('payments', 'payments.fallowp_unique_id', '=', 'payments_link.fallowp_unique_id')
             ->sum('payments_link.panding');
 
@@ -131,21 +169,21 @@ class AccountingController extends Controller
         $colors = [1 => '#257de0', '#f47230', '#9166ce', '#00b894', '#de526e', '#348b99', '#607289', '#f2a600'];
         $monthly = $totals = [];
         foreach ($services as $id => $label) {
-            $totals[$id] = $this->getFeesByMasterService($id);
+            $totals[$id] = !$hasData ? 0 : $this->getFeesByMasterService($id);
             foreach (range(1, 12) as $month) {
-                $monthly[$month][$id] = $this->getFeesByMasterServiceByMonth($id, $month, $year);
+                $monthly[$month][$id] = !$hasData ? 0 : $this->getFeesByMasterServiceByMonth($id, $month, $year);
             }
         }
-        $current = $year === now()->year ? array_sum($monthly[now()->month]) :
+        $current = !$hasData || $year === now()->year ? array_sum($monthly[now()->month]) :
             collect(array_keys($services))->sum(fn ($id) => $this->getFeesByMasterServiceByMonth($id, now()->month, now()->year));
 
-        $recent = !$request->user()->can('accounting.view') ? collect() : $this->statementBase($request->user())
+        $recent = !$hasData || !$request->user()->can('student_amount.view') || !$request->user()->can('accounting.view') ? collect() : $this->statementBase($request->user())
             ->where('payments.payment_status', 'success')
             ->with('paymentLink.master_services')
             ->select('payments.*', 'student_by_agent.id as lead_id', 'student_by_agent.name as student_name')
             ->latest('payments.created_at')->orderByDesc('payments.id')->limit(5)->get();
 
-        return view('admin.accounting.index', compact('year', 'due', 'services', 'colors', 'monthly', 'totals', 'current', 'recent'));
+        return compact('year', 'due', 'services', 'colors', 'monthly', 'totals', 'current', 'recent', 'hasData');
     }
 
     private function statementBase(User $user)
@@ -167,70 +205,29 @@ class AccountingController extends Controller
         return $query;
     }
 
-     public function student_reviewold(Request $request)
-    {
-        $user = Auth::user();
-
-        // Base Query WITH JOIN FIRST
-        $query = Payment::query()
-            ->join('student_by_agent', 'student_by_agent.email', '=', 'payments.customer_email');
-
-        // ------------------------
-        // ROLE FILTERS
-        // ------------------------
-        if ($user->hasRole('agent')) {
-            $query->where(function ($q) use ($user) {
-                $q->where(function ($qq) use ($user) {
-                    $qq->where('student_by_agent.added_by_agent_id', $user->id)
-                        ->where('payments.payment_status', 'success');
-                })
-                    ->orWhereNull('student_by_agent.added_by_agent_id');
-            });
-        }
-
-        if ($user->hasRole('sub_agent')) {
-            $query->where('student_by_agent.assigned_to', $user->id);
-        }
-
-        // ------------------------
-        // SEARCH FILTERS
-        // ------------------------
-        if ($request->first_name) {
-            $query->where('student_by_agent.name', 'like', '%' . $request->first_name . '%');
-        }
-
-        if ($request->email) {
-            $query->where('student_by_agent.email', 'like', '%' . $request->email . '%');
-        }
-
-        if ($request->phone_number) {
-            $query->where('student_by_agent.phone_number', 'like', '%' . $request->phone_number . '%');
-        }
-
-        // ------------------------
-        // RESULT
-        // ------------------------
-        $students = $query
-            ->select('student_by_agent.*',
-                    'payments.created_at as payment_date' )
-            ->distinct('student_by_agent.email')
-           ->orderBy('student_by_agent.id', 'DESC')   // 👈 DESC ORDER ADDED
-            ->paginate(15);
-
-        return view('admin.accounting.student-reviews', compact('students'));
-    }
-  
     public function student_review(Request $request)
+    {
+        return redirect()->route('accounting', ['tab'=>'invoices'] + $request->query());
+    }
+
+    private function statement(Request $request, AccountYears $years): array
     {
         $request->validate([
             'day' => 'nullable|date_format:Y-m-d', 'month' => 'nullable|date_format:Y-m',
-            'year' => 'nullable|integer|between:1900,2100', 'status' => 'nullable|in:paid,due',
-            'q' => 'nullable|string', 'first_name' => 'nullable|string',
-            'email' => 'nullable|string', 'phone_number' => 'nullable|string',
+            'status' => 'nullable|in:paid,due', 'q' => 'nullable|string',
+            'first_name' => 'nullable|string', 'email' => 'nullable|string', 'phone_number' => 'nullable|string',
         ]);
         $day = $request->day;
         $month = $request->month ?: ($day ? substr($day, 0, 7) : null);
-        $year = (int) ($request->year ?: ($month ? substr($month, 0, 4) : now()->year));
+        $filterYear = $request->filled('year') || $month;
+        $year = !$request->filled('year') && $years->valid(substr((string)$month, 0, 4))
+            ? (int) substr($month, 0, 4) : $years->selected;
+        if ($month && substr($month, 0, 4) !== (string)$year) {
+            $month = $day = null;
+        }
+        if ($day && substr($day, 0, 7) !== $month) {
+            $day = null;
+        }
         $base = $this->statementBase($request->user())
             ->leftJoin('payments_link as pl', 'pl.fallowp_unique_id', '=', 'payments.fallowp_unique_id');
 
@@ -250,7 +247,7 @@ class AccountingController extends Controller
                 $query->orWhereRaw("CONCAT('OEL-', YEAR(student_by_agent.created_at), '-00', student_by_agent.id) LIKE ?", [$pattern]);
             });
         }
-        $dueSql = "COALESCE(pl.panding,0) > 0 OR COALESCE(payments.payment_status,'') NOT IN ('success','captured','free')";
+        $dueSql = self::DUE_SQL;
         if ($request->status) {
             $base->whereRaw(($request->status === 'paid' ? 'NOT ' : '')."($dueSql)");
         }
@@ -274,33 +271,22 @@ class AccountingController extends Controller
             $cards['day'] = ['Day · '.Carbon::parse($day)->format('d M Y'), $summary($period)];
         }
         // Keep the unfiltered legacy list across years until a period is selected.
-        $rows = $request->year || $month ? $period : $base;
+        $rows = $filterYear ? $period : $base;
         $title = $day ? 'Invoices on '.Carbon::parse($day)->format('d M Y')
             : ($month ? 'Invoices in '.Carbon::parse($month.'-01')->format('F Y')
-                : ($request->year ? "Invoices in $year" : 'All invoices'));
+                : ($filterYear ? "Invoices in $year" : 'All invoices'));
         $students = $rows->leftJoin('master_service as ms', 'ms.id', '=', 'pl.master_service')
             ->select('payments.*', 'student_by_agent.id as lead_id', 'student_by_agent.name as student_name',
                 'student_by_agent.email', 'student_by_agent.phone_number', 'ms.name as service')
             ->selectRaw("($dueSql) as is_due, CONCAT('OEL-',YEAR(student_by_agent.created_at),'-00',student_by_agent.id) as invoice")
             ->latest('payments.created_at')->orderByDesc('payments.id')
             ->paginate(in_array((int)$request->per_page, [25,50,100], true) ? (int)$request->per_page : 15);
-        return view('admin.accounting.student-reviews', compact('students','year','month','day','daily','cards','title'));
+        return compact('students','year','filterYear','month','day','daily','cards','title');
     }
 
-    public function student_view($id)
+    public function student_view(Request $request, $id)
     {
-        // $student=Student::with('country')->where('user_id',$id)->first();
-        $student = StudentByAgent::where('id', $id)->first();
-
-        $payments = Payment::with(['PaymentLink' => function ($query) {
-            $query->with(['master_services' => function ($query) {
-
-                $query->select('name', 'id', 'amount');
-            }]);
-        }])->where('payment_status', 'success')->where('customer_email', $student->email)->get();
-
-        
-        return view('admin.accounting.student-view', compact('student', 'payments'));
+        return redirect()->route('view-student-invoice', ['id'=>$id] + $request->only('payment','return'));
     }
 
     public function student_invoice(Request $request, $id)

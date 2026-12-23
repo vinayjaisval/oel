@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'accounts_year_max' => env('OEL_ACCOUNTS_YEAR_MAX', 2030),
     'company' => [
         'name' => 'Overseas Education Lane',
         'address' => 'Noida Sector-16 A 12/13, Noida-201301',
