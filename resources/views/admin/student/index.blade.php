@@ -648,6 +648,10 @@
             fetchscore(student_id);
         });
 
+        @if(request('tab') === 'payments' && request()->filled('student'))
+            document.querySelector('.payment_model[student-id]')?.click();
+        @endif
+
         function fetchscore(student_id) {
             $('.score-table').empty();
             setupCSRF();

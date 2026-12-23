@@ -173,10 +173,20 @@ class StudentController extends Controller
             $query->whereBetween('created_at', [$request->from_date, $request->to_date]);
         }
         
+        // Accounts links carry the lead ID. Narrow the final role-scoped query before pagination.
+        $paginate = function ($query, $size) use ($request) {
+            if ($request->tab === 'payments' && $request->filled('student')) {
+                $request->validate(['student'=>'integer|min:1']);
+                $query->whereIn('student.user_id', StudentByAgent::select('student_user_id')
+                    ->whereKey($request->student)->whereNotNull('student_user_id'));
+            }
+            return $query->paginate($size);
+        };
+
         // Role-based access control
         if ($user->hasRole('Administrator')) {
             // Admin sees everything
-            $student_profile = $query->paginate(15);
+            $student_profile = $paginate($query, 15);
         
         } elseif ($user->hasRole('visa')) {
             // Visa officer sees filtered joined data
@@ -215,7 +225,7 @@ class StudentController extends Controller
                     'student.profile_complete'
                 );
         
-            $student_profile = $query->paginate(15);
+            $student_profile = $paginate($query, 15);
         
         } elseif ($user->hasRole('Application Punching')) {
              
@@ -256,7 +266,7 @@ class StudentController extends Controller
                   'student.profile_complete'
               );
           
-          $student_profile = $query->paginate(12);
+          $student_profile = $paginate($query, 12);
           
         
         } else {
@@ -274,7 +284,7 @@ class StudentController extends Controller
             }
         
             $query->whereIn('added_by', $usersId);
-            $student_profile = $query->paginate(12);
+            $student_profile = $paginate($query, 12);
         }
         
         $master_service = MasterService::select('name', 'id')->get();
