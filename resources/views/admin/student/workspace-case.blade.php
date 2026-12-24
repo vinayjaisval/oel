@@ -59,7 +59,7 @@
                 @can('application.view')<button type="button" class="tab" role="tab" aria-selected="{{ $tab === 'apps' ? 'true' : 'false' }}" data-case-tab="apps">Applications &amp; Visa</button>@endcan
                 <button type="button" class="tab" role="tab" aria-selected="{{ $tab === 'overview' ? 'true' : 'false' }}" data-case-tab="overview">Overview</button>
             </nav>
-            <div class="oel360 body">
+            <div class="oel360 body" data-tab-content="{{ $tab }}">
             @unless($selected->profile_complete)<p class="note n-warn">Profile incomplete. Complete the student profile before starting OEL 360.</p>@endunless
             @if($tab === 'journey' && $journeyData)
 
