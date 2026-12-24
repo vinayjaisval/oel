@@ -26,6 +26,9 @@
     @endif
 
     <form id="programForm" action="{{ route('update-program', $program->id) }}" method="POST">
+        @if(request()->boolean('resubmit'))
+            <input type="hidden" name="resubmit" value="1">
+        @endif
         @csrf
 
         {{-- 1. Basic Information --}}

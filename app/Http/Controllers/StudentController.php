@@ -2,6 +2,13 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\StudentDocumentFile;
+use App\Support\StudentDocumentUploads;
+use App\Support\StudentEducation;
+use App\Support\StudentProfileCompletion;
+use App\Support\StudentJourney;
+use App\Support\StudentTestScores;
+
 use App\Models\{
     Country,
     EducationHistory,
@@ -29,7 +36,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
-use App\Mail\PaymentLinkEmail;
+use App\Support\StudentWorkspace;
 use App\Models\Documents;
 use App\Models\EngProficiencyLevel;
 use App\Models\ProgramLevel;
@@ -148,9 +155,212 @@ class StudentController extends Controller
     // }
 
 
-    public function student_list(Request $request){
+    public function workspaceCaseFragment(Request $request, string $id)
+    {
+        return $this->student_list($request, $id);
+    }
+
+    public function student_list(Request $request, ?string $caseId = null)
+    {
         $user = Auth::user();
-        $query = Student::where('profile_complete', 1)
+        $scope = $this->visibleStudents();
+        $studentId = $caseId ?? $request->query('student');
+        if ($studentId === null) {
+            $data = (new StudentWorkspace($request, $scope))->page(true);
+            return response()->view('admin.student.workspace', $data + [
+                'selected' => null, 'tableHtml' => $this->workspaceTable($data),
+            ])
+                ->header('Cache-Control', 'private, no-store');
+        }
+        abort_unless(is_scalar($studentId) && ctype_digit((string) $studentId), 404);
+        $selected = Student::with('country', 'province')->whereIn('student.user_id', clone $scope)
+            ->where('student.user_id', $studentId)->firstOrFail();
+        $view = $request->query('view', 'all');
+        $tab = $request->query('tab', $view === 'ready' ? 'payments' : 'overview');
+        if ($tab === 'applications') {
+            $tab = 'apps';
+        }
+        if ($tab === 'journey' && (!$selected->profile_complete || !$selected->status_threesixty)) {
+            $tab = 'overview';
+        }
+        $step = $request->integer('step', 0);
+        abort_unless($step >= 0 && $step <= 11, 404);
+        abort_unless(in_array($tab, ['overview', 'documents', 'apps', 'payments', 'journey'], true), 404);
+        $details = collect();
+        $owner = null;
+        $account = null;
+        $visaStatuses = collect();
+        $courseStatuses = collect();
+        $latestApplication = null;
+        $journeyData = null;
+        $summary = null;
+        $totals = null;
+        $universities = collect();
+        $duplicatePaymentIds = [];
+        $masterServices = collect();
+        $paymentUniversities = collect();
+        if ($selected) {
+            $summary = DB::table('tbl_three_sixtee')->where('sba_id', $selected->id)->orderByDesc('id')->first([
+                'college', 'courses', 'application', 'cource_details', 'joining_date', 'fee_amount', 'visa_apply_date',
+                'visa_application', 'flight_name', 'flight_no', 'hand_holding', 'hostel',
+            ]);
+            if ($summary?->college) {
+                $universities = DB::table('universities')->whereIn('id', explode(',', $summary->college))->pluck('university_name');
+            }
+            $mayViewPayments = $user->can('application.view') && (
+                $user->hasRole('Administrator') || $selected->added_by == $user->id ||
+                ($user->hasRole('agent') && User::where('added_by', $user->id)->whereNotIn('admin_type', ['student'])->where('id', $selected->added_by)->exists())
+            );
+            if ($mayViewPayments && $selected->email) {
+                $totals = $this->paymentLedgerQuery($selected->email)
+                    ->selectRaw("COUNT(*) AS entries, SUM(CASE WHEN payments_link.payment_type_remarks = 'applied_program_pay_later' THEN 0 ELSE payments_link.amount END) AS paid, SUM(CASE WHEN payments_link.payment_type_remarks = 'applied_program_pay_later' THEN payments_link.amount ELSE 0 END) AS due")
+                    ->first();
+            }
+            $owner = User::find($selected->added_by);
+            $account = User::where('email', $selected->email)->first();
+            if ($tab === 'journey') {
+                abort_unless($user->can('oel_360.view') && $user->can('oel_apply.view'), 403);
+                abort_unless($selected->profile_complete, 403);
+                $journeyView = app(LeadsManageCotroller::class)->aply_360($selected->user_id);
+                abort_unless($journeyView->name() === 'admin.leads.apply_oel_360', 404);
+                $journeyData = $journeyView->getData();
+            } elseif ($tab === 'documents') {
+                abort_unless($user->can('oel_360.view'), 403);
+                $details = DB::table('student_documents')->leftJoin('documents', 'student_documents.document_type', '=', 'documents.id')->where('student_documents.student_id', $selected->id)->select('documents.name', 'student_documents.image_url')->get();
+            } elseif ($tab === 'apps') {
+                abort_unless($user->can('application.view'), 403);
+                $allowedOwners = $user->hasRole('Administrator') ? null : [$user->id];
+                if ($user->hasRole('agent')) {
+                    $allowedOwners = User::where('added_by', $user->id)->whereNotIn('admin_type', ['student'])->pluck('id')->all();
+                    $allowedOwners[] = $user->id;
+                }
+                abort_if($allowedOwners !== null && !in_array($selected->added_by, $allowedOwners), 403);
+                $details = \App\Support\AppliedProgramQuery::forStudents(collect([$selected->user_id]))->orderByDesc('id')->limit(25)->get();
+                $programIds = $details->pluck('program_id');
+                $visaStatuses = DB::table('tbl_three_sixtee')->where('user_id', $selected->user_id)->whereIn('cource_details', $programIds)->get()->keyBy('cource_details');
+                $courseStatuses = DB::table('tbl_three_sixtee_course_status')->where('user_id', $selected->user_id)->whereIn('course_id', $programIds)->get()->keyBy('course_id');
+            } elseif ($tab === 'payments') {
+                abort_unless($user->can('application.view'), 403);
+                $allowedOwners = $user->hasRole('Administrator') ? null : [$user->id];
+                if ($user->hasRole('agent')) {
+                    $allowedOwners = User::where('added_by', $user->id)->whereNotIn('admin_type', ['student'])->pluck('id')->all();
+                    $allowedOwners[] = $user->id;
+                }
+                abort_if($allowedOwners !== null && !in_array($selected->added_by, $allowedOwners), 403);
+                $details = $this->paymentLedgerQuery($selected->email)
+                    ->select(
+                        'payments_link.id',
+                        'payments_link.master_service as master_service_id',
+                        'payments_link.amount',
+                        'payments_link.discount',
+                        'payments_link.remarks',
+                        'payments_link.payment_mode as payment_method',
+                        'payments_link.created_at',
+                        'master_service.name as service_name',
+                        DB::raw("IF(payments_link.payment_type_remarks = 'applied_program_pay_later', 'pending', 'success') as payment_status")
+                    )
+                    ->orderByDesc('payments_link.id')->get();
+                $duplicatePaymentIds = $details->where('payment_status', 'success')
+                    ->groupBy(fn ($entry) => $entry->master_service_id . '|' . $entry->amount)
+                    ->filter(fn ($group) => $group->count() > 1)
+                    ->flatMap(fn ($group) => $group->pluck('id'))
+                    ->all();
+                $masterServices = MasterService::select('id', 'name', 'amount')->orderBy('name')->get();
+                $paymentUniversities = collect();
+                if ($summary?->college) {
+                    $universityIds = array_filter(explode(',', $summary->college));
+                    $courseIds = array_filter(explode(',', $summary->courses ?? ''));
+                    $coursesByUniversity = $courseIds
+                        ? DB::table('program')->whereIn('id', $courseIds)->get()->keyBy('school_id')
+                        : collect();
+                    $paymentUniversities = DB::table('universities')->whereIn('id', $universityIds)->get()
+                        ->map(fn ($uni) => (object) [
+                            'id' => $uni->id,
+                            'name' => $uni->university_name,
+                            'program_id' => $coursesByUniversity->get($uni->id)?->id,
+                            'program_name' => $coursesByUniversity->get($uni->id)?->name,
+                        ]);
+                }
+            } else {
+                $details = EducationHistory::with('educationLevel')->where('student_id', $selected->id)->first();
+                $mayViewApplications = $user->hasRole('Administrator') || $selected->added_by == $user->id || ($user->hasRole('agent') && User::where('added_by', $user->id)->whereNotIn('admin_type', ['student'])->where('id', $selected->added_by)->exists());
+                if ($user->can('application.view') && $mayViewApplications) {
+                    $latestApplication = \App\Support\AppliedProgramQuery::forStudents(collect([$selected->user_id]))->orderByDesc('id')->first();
+                }
+            }
+        }
+        $caseData = compact('view', 'tab', 'step', 'selected', 'details', 'owner', 'account', 'latestApplication', 'visaStatuses', 'courseStatuses', 'journeyData', 'summary', 'totals', 'universities', 'duplicatePaymentIds', 'masterServices', 'paymentUniversities');
+        if ($caseId !== null) {
+            return response()->view('admin.student.workspace-case', $caseData)->header('Cache-Control', 'private, no-store');
+        }
+
+        $list = route('student-list');
+        $backUrl = $request->query('back');
+        if (!is_string($backUrl) || !str_starts_with($backUrl, $list.'?')) {
+            $backUrl = $list;
+        }
+        parse_str(parse_url($backUrl, PHP_URL_QUERY) ?? '', $filters);
+        if (isset($filters['student'])) {
+            $filters = [];
+            $backUrl = $list;
+        }
+        $navigation = (new StudentWorkspace($request->duplicate($filters), $scope))->navigation((int) $studentId);
+
+        return response()->view('admin.student.workspace', $caseData + compact('backUrl', 'navigation'))
+            ->header('Cache-Control', 'private, no-store');
+    }
+
+    public function workspaceListFragment(Request $request)
+    {
+        $data = (new StudentWorkspace($request, $this->visibleStudents()))->page(false);
+        return response()->json([
+            'html' => $this->workspaceTable($data),
+            'counts' => $data['counts'],
+            'page' => $data['student_profile']->currentPage(),
+        ])->header('Cache-Control', 'private, no-store');
+    }
+
+    private function workspaceTable(array $data): string
+    {
+        return preg_replace('/>\s+</', '><', view('admin.student.workspace-list', $data)->render());
+    }
+
+    private function visibleStudents()
+    {
+        $user = Auth::user();
+        if ($user->can('student.view')) {
+            [$scope] = $this->workspaceAllQuery(new Request(), true);
+        } else {
+            abort_unless($user->can('oel_360.view'), 403);
+            $scope = \App\Support\Oel360ReadyQuery::forUser($user);
+            if (!$user->hasAnyRole(['Administrator', 'agent', 'sub_agent', 'visa', 'Application Punching'])) {
+                $scope->where('student.added_by', $user->id);
+            }
+        }
+        return $scope->reorder()->select('student.user_id');
+    }
+
+    /**
+     * The OEL 360 payment ledger. This is the same payments_link rows the old
+     * payment drawer read (filtered by student email, not user_id - payments_link.user_id
+     * is not the student's user_id, it doesn't match any student/user/lead id). The match is
+     * case- and whitespace-insensitive because the drawer's emails aren't normalized on write.
+     * A row is "due" when it came from the student-facing "pay later" apply flow
+     * (payment_type_remarks = applied_program_pay_later); every other row was entered by staff
+     * after collecting the amount (Cash/Cheque/Bank/Online), so it counts as received.
+     */
+    private function paymentLedgerQuery(string $email)
+    {
+        return DB::table('payments_link')
+            ->leftJoin('master_service', 'master_service.id', '=', 'payments_link.master_service')
+            ->whereRaw('LOWER(TRIM(payments_link.email)) = LOWER(TRIM(?))', [$email])
+            ->whereNotNull('payments_link.master_service');
+    }
+
+    public function workspaceAllQuery(Request $request, bool $includeIncomplete = false)
+    {
+        $user = Auth::user();
+        $query = Student::query()->when(!$includeIncomplete, fn ($query) => $query->where('profile_complete', 1))
             ->orderBy('created_at', 'desc');
              
         // Filters (common for all roles)
@@ -186,7 +396,7 @@ class StudentController extends Controller
         // Role-based access control
         if ($user->hasRole('Administrator')) {
             // Admin sees everything
-            $student_profile = $paginate($query, 15);
+            $perPage = 15;
         
         } elseif ($user->hasRole('visa')) {
             // Visa officer sees filtered joined data
@@ -225,7 +435,7 @@ class StudentController extends Controller
                     'student.profile_complete'
                 );
         
-            $student_profile = $paginate($query, 15);
+            $perPage = 15;
         
         } elseif ($user->hasRole('Application Punching')) {
              
@@ -266,7 +476,7 @@ class StudentController extends Controller
                   'student.profile_complete'
               );
           
-          $student_profile = $paginate($query, 12);
+          $perPage = 12;
           
         
         } else {
@@ -284,12 +494,19 @@ class StudentController extends Controller
             }
         
             $query->whereIn('added_by', $usersId);
-            $student_profile = $paginate($query, 12);
+            $perPage = 12;
         }
         
-        $master_service = MasterService::select('name', 'id')->get();
-        return view('admin.student.index', compact('student_profile', 'master_service'));
-
+        if ($request->filled('q')) {
+            $term = '%' . $request->input('q') . '%';
+            $query->where(function ($q) use ($term) {
+                $q->where('student.first_name', 'like', $term)
+                    ->orWhere('student.last_name', 'like', $term)
+                    ->orWhere('student.email', 'like', $term)
+                    ->orWhere('student.phone_number', 'like', $term);
+            });
+        }
+        return [$query, $perPage];
     }
 
     /**
@@ -304,17 +521,18 @@ class StudentController extends Controller
             abort(404);
         }
         $about_student = Student::with('country', 'province')->where('user_id', $auth_user)->first();
+        abort_unless($about_student, 404);
         $education_history = EducationHistory::with('country', 'educationLevel', 'gradingScheme')->where('student_id', $about_student->id)->first();
-        $student = DB::table('student')->select('id')->where('user_id', $auth_user)->first();
-        if (empty($student)) {
-            abort(404);
-        }
-        $student_id = $student->id;
+        $student_id = $about_student->id;
         $test_score = DB::table('test_scores')->where('student_id', $student_id)->get();
-        $attended_school = SchoolAttended::with('country:id,name', 'document', 'educationLevel:id,name,program_level_id,program_sublevel_id', 'Student:id,user_id,first_name,last_name,country_id', 'province')->where('student_id', $student_id)->get();
+        $attended_school = SchoolAttended::with('country:id,name', 'document', 'educationLevel:id,name', 'province')->where('student_id', $student_id)->get();
         $additional_qualification = DB::table('additional_qualification')->where('student_id', $student_id)->whereIn('type', ['GRE', 'GMAT'])->get();
         $student_document = DB::table('student_documents')->where('student_id', $student_id)->get();
-        return view('admin.student.myprofile', compact('additional_qualification', 'student_document', 'about_student', 'test_score', 'education_history', 'attended_school'));
+        $completion = app(StudentProfileCompletion::class)->calculate(
+            $about_student, $education_history, $attended_school, $student_document,
+            $test_score->isNotEmpty() || $additional_qualification->isNotEmpty(), app(StudentEducation::class)->cards()
+        );
+        return view('admin.student.myprofile', compact('additional_qualification', 'student_document', 'about_student', 'test_score', 'education_history', 'attended_school', 'completion'));
     }
 
     /**
@@ -330,18 +548,41 @@ class StudentController extends Controller
         if (empty($about_student)) {
             abort(404);
         }
+        if ($request->boolean('progress')) {
+            $id = $about_student->id;
+            return response()->json(app(StudentProfileCompletion::class)->calculate(
+                $about_student,
+                DB::table('education_history')->where('student_id', $id)->first(),
+                DB::table('school_attended')->where('student_id', $id)->get(),
+                DB::table('student_documents')->where('student_id', $id)->get(['document_type']),
+                DB::table('test_scores')->where('student_id', $id)->exists()
+                    || DB::table('additional_qualification')->where('student_id', $id)->whereIn('type', ['GRE', 'GMAT'])->exists(),
+                app(StudentEducation::class)->cards()
+            ));
+        }
+        $states = !empty($about_student->country_id)
+            ? DB::table('province')->where('country_id', $about_student->country_id)->orderBy('name')->pluck('name', 'id')
+            : collect();
         $countries = Country::all();
-        $progLabel = ProgramLevel::All();
-        $student_attendence = StudentAttendence::with('country', 'province', 'student')->WHERE('student_id', $about_student->id)->get();
-        $additional_qualification = DB::table('additional_qualification')->WHERE('student_id', $about_student->id)->where('type', 'GRE')->first();
-        $gmat =  DB::table('additional_qualification')->WHERE('student_id', $about_student->id)->where('type', 'GMAT')->first();
+        $student_attendence = StudentAttendence::where('student_id', $about_student->id)->get();
+        $qualifications = DB::table('additional_qualification')->where('student_id', $about_student->id)
+            ->whereIn('type', ['GRE', 'GMAT'])->get();
+        $additional_qualification = $qualifications->firstWhere('type', 'GRE');
+        $gmat = $qualifications->firstWhere('type', 'GMAT');
         $test_score = DB::table('test_scores')->where('student_id', $about_student->id)->get();
-        $all_subject = Program::first();
-        $student_document = DB::table('student_documents')->where('student_id', $auth_user)->get();
+        $student_document = DB::table('student_documents')->where('student_id', $about_student->id)->get();
         $eng_prof_level = EngProficiencyLevel::where('status', 1)->get();
         $education_history = DB::table('education_history')->where('student_id', $about_student->id)->first();
         $about_student->ielts_waiver = $about_student->ielts_waiver ?? null;
-        return view('admin.student.edit_student', compact('education_history', 'eng_prof_level', 'about_student', 'student_document', 'all_subject', 'gmat', 'test_score', 'countries', 'progLabel', 'student_attendence', 'additional_qualification'));
+        $educationCards = app(StudentEducation::class)->cards();
+        $educationSublevels = ProgramSubLevel::whereIn('id', array_keys(StudentEducation::PATHS))->get()->keyBy('id');
+        $gradingSchemes = DB::table('grading_scheme')->get();
+        $documentNames = Documents::orderBy('id')->pluck('name', 'id');
+        $completion = app(StudentProfileCompletion::class)->calculate(
+            $about_student, $education_history, $student_attendence, $student_document,
+            $test_score->isNotEmpty() || $additional_qualification || $gmat, $educationCards
+        );
+        return view('admin.student.edit_student', compact('education_history', 'eng_prof_level', 'about_student', 'student_document', 'gmat', 'test_score', 'countries', 'student_attendence', 'additional_qualification', 'educationCards', 'educationSublevels', 'gradingSchemes', 'documentNames', 'completion', 'states'));
     }
 
     public function store_student(Request $request)
@@ -354,15 +595,29 @@ class StudentController extends Controller
             abort(404);
         }
         Cache::forget("apply_program_personalization_{$student_id}");
-        $student = Student::where('user_id', $student_id)->first();
+        $student = Student::where('user_id', $student_id)->firstOrFail();
         if ($request->tab1) {
+            $india = (int) $request->country_id === 101;
+            $today = now()->startOfDay();
             $validator = Validator::make($request->all(), [
-                'email' => 'unique:users,email,' . $student_id,
-                'first_name' => 'required|max:2000',
-                'last_name' => 'required|max:2000',
+                'email' => 'required|email|max:255|unique:users,email,' . $student_id,
+                'first_name' => 'required|string|max:2000',
+                'last_name' => 'required|string|max:2000',
                 'gender' => 'required',
-                'passport_number' => 'nullable|regex:/^[a-zA-Z0-9]*$/|max:12',
-                'dob' => 'required',
+                'passport_number' => [
+                    'nullable', 'required_if:passport_status,I have',
+                    $india ? 'regex:/^[A-Za-z][0-9]{7}$/' : 'regex:/^[A-Za-z0-9]{6,9}$/',
+                ],
+                'passport_document' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+                'passport_expiry' => 'nullable|date_format:Y-m-d|after_or_equal:today',
+                'dob' => ['required', 'date_format:Y-m-d', 'before_or_equal:'.$today->copy()->subYears(15)->toDateString(),
+                    'after:'.$today->copy()->subYears(71)->toDateString()],
+                'country_id' => 'required|integer|exists:country,id',
+                'city' => 'required|string|max:255',
+                'zip' => $india ? 'required|regex:/^[1-9][0-9]{5}$/' : 'nullable|string|max:40',
+            ], [
+                'dob.before_or_equal' => 'You must be between 15 and 70 years old.',
+                'dob.after' => 'You must be between 15 and 70 years old.',
             ]);
             if ($validator->fails()) {
                 return response()->json(['status' => false, 'errors' => $validator->errors()], 422);
@@ -387,22 +642,19 @@ class StudentController extends Controller
             ];
             if ($request->hasFile('passport_document')) {
                 $file = $request->file('passport_document');
-                $filename = time() . '_' . $file->getClientOriginalName();
+                $filename = $file->hashName();
                 $passport_image = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 $student_data['passport_document'] = $passport_image;
                 if ($student->passport_document) {
-                    $old_image_path = public_path($student->passport_document);
-                    if (file_exists($old_image_path)) {
+                    $old_image_path = StudentDocumentFile::path($student->passport_document);
+                    if ($old_image_path !== null) {
                         unlink($old_image_path);
                     }
                 }
             }
             DB::table('student')->where('user_id', $student_id)->update($student_data);
-            $education_history = DB::table('education_history')->where('student_id', $student->id)->first();
-            if ($education_history) {
-                DB::table('education_history')->where('student_id', $student->id)->update(['student_id' => $student->id]);
-            } else {
+            if (!DB::table('education_history')->where('student_id', $student->id)->exists()) {
                 DB::table('education_history')->insert(['student_id' => $student->id]);
             }
             DB::table('users')->where('id', $student_id)->update([
@@ -419,6 +671,10 @@ class StudentController extends Controller
                 ]);
             return response()->json(['success' => 'Data Submitted Successfully']);
         } elseif ($request->tab2) {
+            if ($request->has('schools')) {
+                app(StudentEducation::class)->save($student->id, $request);
+                return response()->json(['status' => true, 'success' => 'Education saved']);
+            }
             $validator = Validator::make($request->all(), [
                 'education_level_id' => 'required',
                 'program_sub_level'=>'required',
@@ -440,15 +696,22 @@ class StudentController extends Controller
                 );
             return response()->json(['success' => 'Data Submitted Successfully']);
         } elseif ($request->tab3) {
-           
+            $request->validate([
+                'work_experience' => 'sometimes|required|in:0,1',
+                'organization_name' => 'required_if:work_experience,1|nullable|string|max:255',
+                'position' => 'required_if:work_experience,1|nullable|string|max:255',
+                'working_from' => 'required_if:work_experience,1|nullable|date_format:Y-m-d|before_or_equal:today',
+                'working_upto' => 'nullable|date_format:Y-m-d|after:working_from',
+                'working_experience_document' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+            ]);
             if ($request->hasFile('working_experience_document')) {
                 $file = $request->file('working_experience_document');
-                $filename = time() . '_' . $file->getClientOriginalName();
+                $filename = $file->hashName();
                 $working_experience_document = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 if ($student->working_experience_document) {
-                    $old_image_path = public_path($student->working_experience_document);
-                    if (file_exists($old_image_path)) {
+                    $old_image_path = StudentDocumentFile::path($student->working_experience_document);
+                    if ($old_image_path !== null) {
                         unlink($old_image_path);
                     }
                 }
@@ -462,31 +725,37 @@ class StudentController extends Controller
                 'mode_of_selary' => $request->mode_of_selary,
                 'working_status' => $request->working_status,
                 'work_experience' => $request->work_experience,
-                'working_experience_document' => $working_experience_document ?? null,
+                ...(isset($working_experience_document) ? ['working_experience_document' => $working_experience_document] : []),
             ]);
             return response()->json(['success' => 'Data inserted Successfully']);
         } elseif ($request->tab5) {
-            
+            $request->validate([
+                'ever_refused_visa' => 'sometimes|required|in:Yes,No',
+                'has_visa' => 'sometimes|required|in:0,1,Yes,No',
+                'visa_details' => 'required_if:ever_refused_visa,Yes|nullable|string|max:1000',
+                'visa_documents' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+                'study_permit_documents' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+            ]);
             if ($request->hasFile('visa_documents')) {
                 $file = $request->file('visa_documents');
-                $filename = time() . '_' . $file->getClientOriginalName();
+                $filename = $file->hashName();
                 $visa_documents = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 if ($student->visa_documents) {
-                    $old_image_path = public_path($student->visa_documents);
-                    if (file_exists($old_image_path)) {
+                    $old_image_path = StudentDocumentFile::path($student->visa_documents);
+                    if ($old_image_path !== null) {
                         unlink($old_image_path);
                     }
                 }
             }
             if ($request->hasFile('study_permit_documents')) {
                 $file = $request->file('study_permit_documents');
-                $filename = time() . '_' . $file->getClientOriginalName();
+                $filename = $file->hashName();
                 $study_permit_documents = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 if ($student->study_permit_documents) {
-                    $old_image_path = public_path($student->study_permit_documents);
-                    if (file_exists($old_image_path)) {
+                    $old_image_path = StudentDocumentFile::path($student->study_permit_documents);
+                    if ($old_image_path !== null) {
                         unlink($old_image_path);
                     }
                 }
@@ -494,43 +763,21 @@ class StudentController extends Controller
             DB::table('student')->where('user_id', $student_id)
                 ->update([
                     'ever_refused_visa' => $request->ever_refused_visa,
-                    'visa_documents' => $visa_documents ?? null,
+                    ...(isset($visa_documents) ? ['visa_documents' => $visa_documents] : []),
                     'study_permit' => $request->study_permit,
-                    'study_permit_documents' => $study_permit_documents ?? null,
+                    ...(isset($study_permit_documents) ? ['study_permit_documents' => $study_permit_documents] : []),
                     'has_visa' => $request->has_visa,
                     'visa_details' => $request->visa_details,
-                    'pref_subjects' => $request->subject_input,
+                    ...($request->has('subject_input') ? ['pref_subjects' => $request->subject_input] : []),
                 ]);
             return response()->json(['success' => 'Data inserted Successfully']);
         } elseif ($request->tab6) {
-            $eudcation_level = EducationHistory::where('student_id', $student->id)->select('education_level_id')->first();
-            $document = Documents::where('program_level_id', $eudcation_level->education_level_id)->count();
-            if ($request->document) {
-                $images = $request->file('document');
-                foreach ($images as $uploadedImage) {
-                    $imageName = time() . '_' . $uploadedImage->getClientOriginalName();
-                    $imagePath = 'imagesapi/' . $imageName;
-                    $uploadedImage->move(public_path('imagesapi/'), $imageName);
-                    DB::table('student_documents')
-                        ->insert([
-                            'student_id' => $student->id,
-                            'document_type' => $request->visa_document_type,
-                            'image_url' => $imagePath,
-                            'file_type' => $imageName,
-                            'file_client_name' => $imageName,
-                            'image_name' => $uploadedImage->getClientOriginalName(),
-                        ]);
-                    // DB::table('student_documents')
-                    // ->updateOrInsert(
-                    //     ['student_id' => $student->id, 'document_type' => $request->visa_document_type],
-                    //     [
-                    //         'image_url' => $imagePath,
-                    //         'file_type' => $imageName,
-                    //         'file_client_name' => $imageName,
-                    //     ]
-                    // );
-                }
+            if ($request->has('document') || $request->has('visa_document_type')) {
+                app(StudentDocumentUploads::class)->upload($student->id, $request);
+                return response()->json(['status' => true, 'success' => 'Document uploaded']);
             }
+            $educationLevel = EducationHistory::where('student_id', $student->id)->value('education_level_id');
+            $document = Documents::where('program_level_id', $educationLevel)->count();
             $student_email = Auth::user()->email;
             DB::table('student_by_agent')
                 ->Where('email', $student_email)
@@ -554,6 +801,22 @@ class StudentController extends Controller
 
     public function update_attendended_school(Request $request)
     {
+        if ($request->filled('school_attended_id')) {
+            $query = $this->ownedStudentRows('school_attended')->where('id', $request->input('school_attended_id'));
+            abort_unless($query->exists(), 404);
+            $fields = $request->validate([
+                'name' => 'required|string|max:255',
+                'lead_documents_id' => 'required|integer|exists:documents,id',
+                'board_university' => 'nullable|string|max:255',
+                'degree_awarded' => 'nullable|string|max:255',
+            ]);
+            $fields['documents'] = $fields['lead_documents_id'];
+            unset($fields['lead_documents_id']);
+            $query->update($fields);
+
+            return response()->json(['status' => true, 'success' => 'School saved']);
+        }
+
         $user_id = Auth::user()->id;
         Cache::forget("apply_program_personalization_{$user_id}");
         $student = DB::table('student')->select('id')->where('user_id', $user_id)->first();
@@ -624,12 +887,10 @@ class StudentController extends Controller
 
     public function fetch_documents(Request $request)
     {
+        $student_id = $this->currentStudentId();
         $documents = Documents::where('program_level_id', $request->program_level_id)->get();
         $documents_id = Documents::where('program_level_id', $request->program_level_id)->pluck('id');
         if ($request->student_id) {
-            $user_id = Auth::user()->id;
-            $student = DB::table('student')->select('id')->where('user_id', $user_id)->first();
-            $student_id = $student->id;
             $school_attended = SchoolAttended::whereIn('documents', $documents_id)->where('student_id', $student_id)->pluck('documents');
             if ($school_attended) {
                 $school_attended = $school_attended;
@@ -639,26 +900,31 @@ class StudentController extends Controller
         } else {
             $school_attended = NULL;
         }
-        $user_id = auth()->user()->id;
-        $student_id_data = Student::where('user_id', $user_id)->pluck('id')->first();
-        $disabled_education_history = SchoolAttended::where('student_id', $student_id_data)->pluck('documents')->toArray();
-        $program_sub_level=DB::table('education_history')->where('student_id', $student_id_data)->pluck('program_sub_level')->first();
-        $selected_program_sublevel=explode(",", $program_sub_level);
+        $disabled_education_history = SchoolAttended::where('student_id', $student_id)->pluck('documents')->toArray();
+        $program_sub_level=DB::table('education_history')->where('student_id', $student_id)->pluck('program_sub_level')->first();
+        $selected_program_sublevel=explode(",", (string) $program_sub_level);
         $program_sublevel=ProgramSubLevel::where('program_id', $request->program_level_id)->get();
         return response()->json(['documents' => $documents,'selected_program_sublevel'=>$selected_program_sublevel,'program_sublevel'=>$program_sublevel, 'school_attended' => $school_attended, 'disabled_education_history' => $disabled_education_history]);
     }
 
     public function get_student_document(Request $request)
     {
-        $student_id = Student::where('user_id', Auth::user()->id)->pluck('id')->first();
-        $student_documents = DB::table('student_documents')
-            ->select('student_documents.id', 'student_documents.student_id','student_documents.document_type', 'documents.name', 'student_documents.image_url')
-            ->join('documents', 'student_documents.document_type', '=', 'documents.id')
-            ->where('student_documents.student_id', $student_id)->get();
-            // dd($student_documents);
-        $student_documents_data = DB::table('student_documents')->where('document_type', 0)
-            ->where('student_documents.student_id',  $student_id)->get();
-        return response()->json(['success' => true, 'documents' => $student_documents, 'student_documents_data' => $student_documents_data]);
+        $student_id = $this->currentStudentId();
+        $documents = DB::table('student_documents')
+            ->select('student_documents.*', 'documents.name')
+            ->leftJoin('documents', 'student_documents.document_type', '=', 'documents.id')
+            ->where('student_documents.student_id', $student_id)
+            ->get()
+            ->each(function ($document) {
+                $path = StudentDocumentFile::path($document->image_url);
+                $document->size_bytes = $path ? filesize($path) : null;
+                $document->uploaded_at = $document->created_at ?? ($path ? date(DATE_ATOM, filemtime($path)) : null);
+                $document->view_url = StudentDocumentFile::publicUrl($document->image_url)
+                    ? route('student-view-document', $document->id) : null;
+            });
+        [$other, $typed] = $documents->partition(fn ($document) => (string) $document->document_type === '0');
+
+        return response()->json(['success' => true, 'documents' => $typed->values(), 'student_documents_data' => $other->values()]);
     }
     
     public function update_gre_exam_data(Request $request)
@@ -666,15 +932,16 @@ class StudentController extends Controller
         $user_id = Auth::user()->id;
         $student = Student::where('user_id', $user_id)->firstOrFail();
         $student_id = $student->id;
-        $test_score = AdditionalQualification::where('student_id', $student_id)
-            ->where('type', 'GRE')
-            ->first();
+        $scores = AdditionalQualification::where('student_id', $student_id)->where('type', 'GRE');
+        $id = $request->route('id');
+        $test_score = $id === null ? $scores->first() : $scores->whereKey($id)->firstOrFail();
+        $request->validate(['exam_document' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120']);
+        app(StudentTestScores::class)->validateAdditional($request, 'result_receive', 'GRE', $student_id, $test_score?->id);
         if ($request->result_receive == 0) {
             $dataToUpdate = [
                 'student_id' => $student_id,
                 'type' => 'GRE',
                 'date_of_exam' => $request->date_of_exam,
-                'exam_document' => null,
                 'result_receive' => $request->result_receive,
                 'verbal_score' => null,
                 'verbal_rank' => null,
@@ -702,12 +969,12 @@ class StudentController extends Controller
             ];
             if ($request->hasFile('exam_document')) {
                 $file = $request->file('exam_document');
-                $filename = time() . '_' . $file->getClientOriginalName();
+                $filename = $file->hashName();
                 $exam_document = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 if ($test_score && $test_score->exam_document) {
-                    $old_image_path = public_path($test_score->exam_document);
-                    if (file_exists($old_image_path)) {
+                    $old_image_path = StudentDocumentFile::path($test_score->exam_document);
+                    if ($old_image_path !== null) {
                         unlink($old_image_path);
                     }
                 }
@@ -726,13 +993,16 @@ class StudentController extends Controller
         $user_id = Auth::user()->id;
         $student = Student::where('user_id', $user_id)->firstOrFail();
         $student_id = $student->id;
-        $test_score = AdditionalQualification::where('student_id', $student_id)->where('type', 'GMAT')->first();
+        $scores = AdditionalQualification::where('student_id', $student_id)->where('type', 'GMAT');
+        $id = $request->route('id');
+        $test_score = $id === null ? $scores->first() : $scores->whereKey($id)->firstOrFail();
+        $request->validate(['exam_document' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120']);
+        app(StudentTestScores::class)->validateAdditional($request, 'gmat_result_receive', 'GMAT', $student_id, $test_score?->id);
         if ($request->gmat_result_receive == 0) {
             $dataToUpdate = [
                 'student_id' => $student_id,
                 'type' => 'GMAT',
                 'date_of_exam' => $request->date_of_exam,
-                'exam_document' => null,
                 'result_receive' => $request->gmat_result_receive,
                 'verbal_score' => null,
                 'verbal_rank' => null,
@@ -760,12 +1030,12 @@ class StudentController extends Controller
             ];
             if ($request->hasFile('exam_document')) {
                 $file = $request->file('exam_document');
-                $filename = time() . '_' . $file->getClientOriginalName();
+                $filename = $file->hashName();
                 $exam_document = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 if ($test_score && $test_score->exam_document) {
-                    $old_image_path = public_path($test_score->exam_document);
-                    if (file_exists($old_image_path)) {
+                    $old_image_path = StudentDocumentFile::path($test_score->exam_document);
+                    if ($old_image_path !== null) {
                         unlink($old_image_path);
                     }
                 }
@@ -783,47 +1053,65 @@ class StudentController extends Controller
     
 
 
+    private function currentStudentId(): int
+    {
+        return Student::where('user_id', Auth::id())->firstOrFail(['id'])->id;
+    }
+
+    private function ownedStudentRows(string $table)
+    {
+        return DB::table($table)->where('student_id', $this->currentStudentId());
+    }
+
+    private function ownedStudentRow(string $table, $id): object
+    {
+        $row = $this->ownedStudentRows($table)->where('id', $id)->first();
+        abort_if($row === null, 404);
+
+        return $row;
+    }
+
     public function edit_test_score(Request $request, $id)
     {
-        $edit_test_score = DB::table('test_scores')->where('id', $id)->first();
+        $edit_test_score = $this->ownedStudentRow('test_scores', $id);
         return response()->json($edit_test_score);
     }
     public function update_test_score(Request $request)
     {
-        if ((isset($request->eng_prof_level_result) && $request->eng_prof_level_result == 1) || (isset($request->eng_prof_level_result) && $request->ielts_waiver == 0)) {
-            $validator = Validator::make($request->all(), [
-                'exam_date' => 'required_without:exam_date_edit',
-                'type' => 'required_without:type_edit',
-                'listening_score' => 'required_without:listening_score_edit',
-                'reading_score' => 'required_without:reading_score_edit',
-                'writing_score' => 'required_without:writing_score_edit',
-                'speaking_score' => 'required_without:speaking_score_edit',
-                'total_score' => 'required_without:total_score_edit',
-            ]);
-            if ($validator->fails()) {
-                return response()->json(['status' => false, 'errors' => $validator->errors()], 422);
-            }
-        }
+        $student = Student::where('user_id', Auth::id())->firstOrFail();
+        $scores = DB::table('test_scores')->where('student_id', $student->id);
         if ($request->update_test_score) {
-            $test_score =  DB::table('test_scores')->where('id', $request->test_score_id)->first();
+            $scoreQuery = $scores->where('id', $request->test_score_id);
+            $test_score = $scoreQuery->first();
+            abort_if($test_score === null, 404);
+        } elseif ($request->route('id') !== null) {
+            abort_unless($scores->where('id', $request->route('id'))->exists(), 404);
+        }
+
+        $request->validate([
+            'exam_document' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+            'exam_document_edit' => 'nullable|file|mimes:pdf,jpg,jpeg,png|max:5120',
+        ]);
+        app(StudentTestScores::class)->validateEnglish($request, $student->id, $test_score ?? null);
+        if ($request->update_test_score) {
             if ($request->hasFile('exam_document_edit')) {
                 $file = $request->file('exam_document_edit');
-                $filename = time() . '_' . $file->getClientOriginalName();
+                $filename = $file->hashName();
                 $exam_document_edit = 'imagesapi/' . $filename;
                 $file->move(public_path('imagesapi/'), $filename);
                 if ($test_score && $test_score->exam_document) {
-                    $old_image_path = public_path($test_score->exam_document);
-                    if (file_exists($old_image_path)) {
+                    $old_image_path = StudentDocumentFile::path($test_score->exam_document);
+                    if ($old_image_path !== null) {
                         unlink($old_image_path);
                     }
                 }
             }
-            DB::table('test_scores')->where('id', $request->test_score_id)->update([
+            $scoreQuery->update([
                 'student_id' => $test_score->student_id,
                 'type' => $test_score->type,
                 'exam_date' => $request->exam_date_edit,
                 'eng_prof_level_result' => $request->eng_prof_level_result_edit,
-                'exam_document' => $exam_document_edit ?? null,
+                ...(isset($exam_document_edit) ? ['exam_document' => $exam_document_edit] : []),
                 'listening_score' => $request->listening_score_edit,
                 'writing_score' => $request->writing_score_edit,
                 'reading_score' => $request->reading_score_edit,
@@ -837,85 +1125,38 @@ class StudentController extends Controller
             ]);
             return response()->json(['status' => true, 'success' => 'Data Updated Successfully']);
         }
-        $student = Student::where('user_id', auth()->user()->id)->first();
         $student->update([
             'eng_prof_level_result' => $request->eng_prof_level_result,
             'ielts_waiver' => $request->ielts_waiver
         ]);
         $student_id = $student->id;
-        $test_score = DB::table('test_scores')
-            ->where('student_id', $student_id)
-            ->where('type', $request->type)
-            ->first();
-
-        if ($test_score == null) {
-            if ($request->hasFile('exam_document')) {
-                $file = $request->file('exam_document');
-                $filename = time() . '_' . $file->getClientOriginalName();
-                $exam_document = 'imagesapi/' . $filename;
-                $file->move(public_path('imagesapi/'), $filename);
-                if ($test_score && $test_score->exam_document) {
-                    $old_image_path = public_path($test_score->exam_document);
-                    if (file_exists($old_image_path)) {
-                        unlink($old_image_path);
-                    }
-                }
-            }
-            DB::table('test_scores')
-                ->insert([
-                    'student_id' => $student_id,
-                    'type' => $request->type,
-                    'exam_date' => $request->exam_date,
-                    'eng_prof_level_result' => $request->eng_prof_level_result,
-                    'exam_document' => $exam_document ?? null,
-                    'listening_score' => $request->listening_score,
-                    'writing_score' => $request->writing_score,
-                    'reading_score' => $request->reading_score,
-                    'speaking_score' => $request->speaking_score,
-                    'average_score' => $request->average_score,
-                    'ielts_waiver'=>$request->ielts_waiver,
-                    'english_marks_check'=>$request->english_marks_check,
-                    'english_marks'=>$request->english_marks,
-                    'total_score' => $request->total_score,
-                    'moi'=>$request->moi
-                ]);
-
-            return response()->json(['status' => true, 'success' => 'Data inserted Successfully']);
-        } else {
-            if ($request->hasFile('exam_document')) {
-                $file = $request->file('exam_document');
-                $filename = time() . '_' . $file->getClientOriginalName();
-                $exam_document = 'imagesapi/' . $filename;
-                $file->move(public_path('imagesapi/'), $filename);
-                if ($test_score && $test_score->exam_document) {
-                    $old_image_path = public_path($test_score->exam_document);
-                    if (file_exists($old_image_path)) {
-                        unlink($old_image_path);
-                    }
-                }
-            }
-            DB::table('test_scores')
-                ->WHERE('student_id', $student_id)
-                ->where('type', $request->type)
-                ->update([
-                    'student_id' => $student_id,
-                    'type' => $request->type,
-                    'exam_date' => $request->exam_date,
-                    'exam_document' => $request->exam_document ?? null,
-                    'eng_prof_level_result' => $request->eng_prof_level_result,
-                    'listening_score' => $request->listening_score,
-                    'writing_score' => $request->writing_score,
-                    'reading_score' => $request->reading_score,
-                    'speaking_score' => $request->speaking_score,
-                    'average_score' => $request->average_score,
-                    'ielts_waiver'=>$request->ielts_waiver,
-                    'english_marks_check'=>$request->english_marks_check,
-                    'english_marks'=>$request->english_marks,
-                    'total_score' => $request->total_score,
-                    'moi'=>$request->moi
-                ]);
-            return response()->json(['status' => true, 'success' => 'Data inserted Successfully']);
+        $examDocument = null;
+        if ($request->hasFile('exam_document')) {
+            $file = $request->file('exam_document');
+            $filename = $file->hashName();
+            $file->move(public_path('imagesapi'), $filename);
+            $examDocument = 'imagesapi/'.$filename;
         }
+
+        DB::table('test_scores')->insert([
+            'student_id' => $student_id,
+            'type' => $request->type ?? ($request->boolean('ielts_waiver') ? 'IELTS WAIVERS' : null),
+            'exam_date' => $request->exam_date,
+            'eng_prof_level_result' => $request->eng_prof_level_result,
+            'exam_document' => $examDocument,
+            'listening_score' => $request->listening_score,
+            'writing_score' => $request->writing_score,
+            'reading_score' => $request->reading_score,
+            'speaking_score' => $request->speaking_score,
+            'average_score' => $request->average_score,
+            'total_score' => $request->total_score,
+            'ielts_waiver' => $request->ielts_waiver,
+            'english_marks_check' => $request->english_marks_check,
+            'english_marks' => $request->english_marks,
+            'moi' => $request->moi,
+        ]);
+
+        return response()->json(['status' => true, 'success' => 'Data inserted Successfully']);
     }
 
     public function fetch_eng_prof_level_score(Request $request)
@@ -925,13 +1166,8 @@ class StudentController extends Controller
     }
     public function delete_attendended(Request $request, $id)
     {
-        $schoolAttended = DB::table('school_attended')->where('id', $id)->first();
-        if ($schoolAttended) {
-            DB::table('school_attended')->where('id', $id)->delete();
-            return response()->json(['success' => 'Deleted Successfully']);
-        } else {
-            return response()->json(['error' => 'Id is not exist']);
-        }
+        abort_unless($this->ownedStudentRows('school_attended')->where('id', $id)->delete(), 404);
+        return response()->json(['success' => 'Deleted Successfully']);
     }
 
 
@@ -960,37 +1196,45 @@ class StudentController extends Controller
      */
     public function delete_document(Request $request, $id = null)
     {
-        $document = DB::table('student_documents')->where('id', $request->id)->first();
-        if ($document) {
-            if (file_exists($document->image_url)) {
-                unlink($document->image_url);
-            }
-            DB::table('student_documents')->where('id', $request->id)->delete();
-            $data = [
-                'success' => 'Deleted Successfully',
-            ];
-        } else {
-            $data = [
-                'error' => 'Id is not exist',
-            ];
+        $documents = $this->ownedStudentRows('student_documents')->where('id', $id ?? $request->id);
+        $document = $documents->first();
+        abort_if($document === null, 404);
+
+        $file = StudentDocumentFile::path($document->image_url);
+        if ($file !== null && !DB::table('student_documents')->where('image_url', $document->image_url)->where('id', '!=', $document->id)->exists()) {
+            abort_unless(unlink($file), 500);
         }
-        return response()->json($data);
+        $documents->delete();
+
+        return response()->json(['success' => 'Deleted Successfully']);
+    }
+
+    public function view_document($id)
+    {
+        $document = $this->ownedStudentRow('student_documents', $id);
+        $path = StudentDocumentFile::path($document->image_url);
+        if ($path === null) {
+            $url = StudentDocumentFile::publicUrl($document->image_url);
+            abort_if($url === null, 404);
+            return redirect()->away($url, 302, ['Cache-Control' => 'private, no-store']);
+        }
+
+        $mime = mime_content_type($path);
+        if (!in_array($mime, ['application/pdf', 'image/jpeg', 'image/png', 'image/gif'], true)) {
+            return response()->download($path, null, ['Cache-Control' => 'private, no-store']);
+        }
+
+        return response()->file($path, [
+            'Content-Type' => $mime,
+            'Cache-Control' => 'private, no-store',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     public function delete_test_score($id)
     {
-        $test_score = DB::table('test_scores')->where('id', $id)->first();
-        if ($test_score) {
-            DB::table('test_scores')->where('id', $id)->delete();
-            $data = [
-                'success' => 'Deleted Successfully',
-            ];
-        } else {
-            $data = [
-                'error' => 'Id is not exist',
-            ];
-        }
-        return response()->json($data);
+        abort_unless($this->ownedStudentRows('test_scores')->where('id', $id)->delete(), 404);
+        return response()->json(['success' => 'Deleted Successfully']);
     }
     /**
      * Update the specified resource in storage.
@@ -1307,217 +1551,110 @@ class StudentController extends Controller
 
 
 
+    /**
+     * Add an OEL 360 payment ledger entry (the Payments tab's "Add payment" form).
+     * "Pay later" only records the amount owed (payments_link, no payments row); every
+     * other mode records it as collected (payments_link + a matching payments row), mirroring
+     * how Cash/Cheque/Bank entries worked before. University Application Fee is the only
+     * service that needs a university + program, since it's tied to a specific application.
+     */
     public function payment_link(Request $request)
     {
-
-        if ($request->paymentMode == 'Online') {
-            if (empty($request->selected_program)) {
-                return response()->json(['status' => false, 'message' => 'Program is required'], 422);
-            }
-            if (empty($request->master_service)) {
-                return response()->json(['status' => false, 'message' => 'Master service is required'], 422);
-            }
-
-
-            $student_id = $request->student_id;
-            if ($request->discount) {
-                $discount = $request->discount;
-                $amount = $request->amount - $discount;
-            } else {
-                $amount = $request->amount;
-            }
-          
-
-            if (empty($student_id)) {
-                return response()->json(['status' => false, 'message' => 'Student id is required'], 422);
-            }
-               
-            $controller = new LeadsManageCotroller();
-            $uniqueId     = $controller->uniqidgenrate();
-            $token         = $controller->generateToken();
-            $student    = Student::where('user_id', $request->student_id)->first();
-
-            $masterServiceExists = PaymentsLink::join('payments', 'payments.fallowp_unique_id', '=', 'payments_link.fallowp_unique_id')
-            ->where('payments_link.master_service', $request->master_service)
-            ->where('payments_link.user_id', $request->student_id)
-            ->where('payments.payment_status', 'success')
-            ->where('payments_link.program_id', $request->selected_program)        
-            ->exists();
-
-            if (!$masterServiceExists) {
-                $paymentLinkData = [
-                    'token' => $token,
-                    'user_id' => $request->student_id,
-                    'program_id' => $request->selected_program,
-                    'selected_university' => $request->selected_university,
-                    'master_service' => $request->master_service,
-                    'sub_service' => implode(',', $request->sub_service ?? []),                        
-                    'discount' => $request->discount ?? 0,
-                    'is_discount' => $request->is_discount,
-                    'email' => $student->email,
-                    'remarks' => $request->remarks,
-                    'payment_mode' => $request->paymentMode ?? null,
-                    'payment_mode_remarks' => $request->paymentModeRemarks ?? null,
-                    'bankName' => $request->bankName ?? null,
-                    'accountNo' => $request->accountNo ?? null,
-                    'ifscCode' => $request->ifscCode ?? null,
-                    'amount' => $amount,
-                    'expired_in' => date('Y-m-d H:i:s', strtotime('+10 days')),
-                    'fallowp_unique_id' => $uniqueId,
-                ];
-                $attributes = [
-                    'program_id' => $request->selected_program,
-                    'user_id' => $request->student_id,
-                    'master_service' => $request->master_service,
-
-                ];
-
-
-                $data = PaymentsLink::updateOrCreate($attributes, $paymentLinkData);
-
-                $paymentData = [
-                    'name' => $student->first_name,
-                    'payment_link' => url('/pay-now/c?token=' . $token),
-                    'amount' => $amount,
-                ];
-
-                $attachmentPath = public_path('frontend/studentPraposel.pdf');
-
-                $attachmentName = 'studentPraposel.pdf';
-                // Mail::to($student->email)->send(new PaymentLinkEmail($paymentData));
-
-                // Mail::to($student->email)->send(new PaymentLinkEmail($paymentData, $attachmentPath, $attachmentName));
-               
-                Mail::mailer('bravo')->to($student->email)->send(new PaymentLinkEmail($paymentData, $attachmentPath, $attachmentName));
-              
-        }
-        else {
-            return response()->json(['status' => false, 'message' => 'Application fee is all Ready exist'], 400);
-            
+        abort_unless($request->user()?->can('application.view'), 403);
+        $validator = \Validator::make($request->all(), [
+            'student_id' => ['required', 'integer'],
+            'master_service' => ['required', 'integer'],
+            'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,2'],
+            'discount' => ['nullable', 'integer', 'min:0', 'lte:amount'],
+            'remarks' => ['nullable', 'string', 'max:1000'],
+            'paymentMode' => ['required', 'in:UPI,Card,Bank transfer,Cash,Pay later'],
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['status' => false, 'message' => 'Check the fields and try again.', 'errors' => $validator->errors()], 422);
         }
 
-    }
+        $student = Student::where('user_id', $request->student_id)->first();
+        if (!$student || !$student->email) {
+            return response()->json(['status' => false, 'message' => 'Student not found.'], 404);
+        }
+        $this->authorizePaymentAccess($student);
 
-       
+        $service = MasterService::find($request->master_service);
+        if (!$service) {
+            return response()->json(['status' => false, 'message' => 'Unknown service.', 'errors' => ['master_service' => ['Unknown service.']]], 422);
+        }
+        if ($service->name === 'University Application Fee' && (empty($request->selected_university) || empty($request->selected_program))) {
+            return response()->json(['status' => false, 'message' => 'University and program are required for this service.', 'errors' => ['selected_program' => ['University and program are required for this service.']]], 422);
+        }
 
-        if ($request->paymentMode == 'Cash' || $request->paymentMode == 'Cheque' || $request->paymentMode == 'Bank') {
-            if ($request->discount) {
-                $discount = $request->discount;
-                $amount = $request->amount - $discount;
-            } else {
-                $discount = 0;
-                $amount = $request->amount;
+        $payLater = $request->paymentMode === 'Pay later';
+        $data = DB::transaction(function () use ($request, $student, $service, $payLater) {
+            Student::whereKey($student->id)->lockForUpdate()->firstOrFail();
+            $alreadyPaid = $this->paymentLedgerQuery($student->email)
+                ->where('payments_link.master_service', $service->id)
+                ->where(fn ($query) => $query->whereNull('payments_link.payment_type_remarks')->orWhere('payments_link.payment_type_remarks', '!=', 'applied_program_pay_later'))
+                ->exists();
+            if (!$payLater && $alreadyPaid) {
+                throw \Illuminate\Validation\ValidationException::withMessages([
+                    'master_service' => [$service->name.' is already paid. Check payment history before adding another entry.'],
+                ]);
             }
 
-
-            if (empty($request->selected_program)) {
-                return response()->json(['status' => false, 'message' => 'Program is required'], 422);
-            }
-            if (empty($request->master_service)) {
-                return response()->json(['status' => false, 'message' => 'Master service is required'], 422);
-            }
-
-
-            $student_id = $request->student_id;
-            if ($request->discount) {
-                $discount = $request->discount;
-                $amount = $request->amount - $discount;
-            } else {
-                $amount = $request->amount;
-            }
-
-
-            if (empty($student_id)) {
-                return response()->json(['status' => false, 'message' => 'Student id is required'], 422);
-            }
+            $discount = (float) ($request->discount ?? 0);
+            $amount = round((float) $request->amount - $discount, 2);
 
             $controller = new LeadsManageCotroller();
-            $uniqueId     = $controller->uniqidgenrate();
-            $token         = $controller->generateToken();
-            $student    = Student::where('user_id', $request->student_id)->first();
-
-
-            $paymentLinkData = [
-                'token' => $token,
+            $data = PaymentsLink::create([
+                'token' => $controller->generateToken(),
                 'user_id' => $request->student_id,
-                'program_id' => $request->selected_program,
-                'selected_university' => $request->selected_university,
-                'master_service' => $request->master_service,
-                'sub_service' => implode(',', $request->sub_service ?? []),
-                'sub_service' => implode(',', $request->sub_service),
-                'discount' => $request->discount ?? 0,
-                'is_discount' => $request->is_discount,
+                'program_id' => $request->selected_program ?: null,
+                'selected_university' => $request->selected_university ?: null,
+                'master_service' => $service->id,
+                'sub_service' => '',
+                'discount' => $discount,
+                'is_discount' => $discount > 0 ? 1 : 0,
                 'email' => $student->email,
                 'remarks' => $request->remarks,
-                'payment_mode' => $request->paymentMode ?? null,
-                'payment_mode_remarks' => $request->paymentModeRemarks ?? null,
-                'bankName' => $request->bankName ?? null,
-                'accountNo' => $request->accountNo ?? null,
-                'ifscCode' => $request->ifscCode ?? null,
+                'payment_mode' => $payLater ? null : $request->paymentMode,
+                'payment_type_remarks' => $payLater ? 'applied_program_pay_later' : '',
                 'amount' => $amount,
                 'expired_in' => date('Y-m-d H:i:s', strtotime('+10 days')),
-                'fallowp_unique_id' => $uniqueId,
-            ];
-            $attributes = [
-                'program_id' => $request->selected_program,
-                'user_id' => $request->student_id,
-            ];
+                'fallowp_unique_id' => $controller->uniqidgenrate(),
+            ]);
 
-        //    dd($request->all());
-            
-            $masterServiceExists = PaymentsLink::join('payments', 'payments.fallowp_unique_id', '=', 'payments_link.fallowp_unique_id')
-            ->where('payments_link.master_service', $request->master_service)
-            ->where('payments_link.user_id', $request->student_id)
-            ->where('payments.payment_status', 'success')
-            ->where('payments_link.program_id', $request->selected_program)        
-            ->exists();
-
-           if (!$masterServiceExists) {
-
-                // $data = PaymentsLink::updateOrCreate($attributes, $paymentLinkData);
-                $data = PaymentsLink::updateOrCreate([
-                    'token' => $token,
-                    'user_id' => $request->student_id,
-                    'program_id' => $request->selected_program,
-                    'selected_university' => $request->selected_university,
-                    'master_service' => $request->master_service,
-                    'sub_service' => implode(',', $request->sub_service ?? []),
-                    'discount' => $request->discount ?? 0,
-                    'is_discount' => $request->is_discount,
-                    'email' => $student->email,
-                    'remarks' => $request->remarks,
-                    'payment_mode' => $request->paymentMode ?? null,
-                    'payment_mode_remarks' => $request->paymentModeRemarks ?? null,
-                    'bankName' => $request->bankName ?? null,
-                    'accountNo' => $request->accountNo ?? null,
-                    'ifscCode' => $request->ifscCode ?? null,
-                    'amount' => $amount,
-                    'expired_in' => date('Y-m-d H:i:s', strtotime('+10 days')),
-                    'fallowp_unique_id' => $uniqueId,
-                ]);
-
-                Payment::updateOrCreate([
-                    'payment_id' => $data->id ?? null,
-                    'payment_method' => $request->payment_mode ?? null,
-                    'currency' => null,
+            if (!$payLater) {
+                Payment::create([
+                    'payment_id' => $data->id,
+                    'payment_method' => $request->paymentMode,
                     'fallowp_unique_id' => $data->fallowp_unique_id,
-                    'customer_name' => $request->name ?? null,
-                    'user_id' => $request->student_id ?? null,
-                    'customer_email' => $student->email ?? null,
-                    'amount' => $amount ?? null,
-                    'payment_status' => 'success',  // Fixed status to 'success'
+                    'customer_name' => trim(($student->first_name ?? '') . ' ' . ($student->last_name ?? '')),
+                    'user_id' => $request->student_id,
+                    'customer_email' => $student->email,
+                    'amount' => $amount,
+                    'payment_status' => 'success',
                     'json_response' => 'null',
                 ]);
-          }
-
-            else {
-                return response()->json(['status' => false, 'message' => 'Application fee is all Ready exist'], 400);
-                
             }
-       }
 
+            return $data;
+        });
 
-        return response()->json(['status' => true, 'message' => 'Payment link sent successfully', 'student_id' => $request->student_id]);
+        DB::afterCommit(function () use ($student, $service, $data, $payLater) {
+            try {
+                $status = $payLater ? 'due' : 'received';
+                $body = $service->name.' payment of INR '.number_format($data->amount, 2).' is '.$status.'.';
+                Mail::raw($body, fn ($message) => $message->to($student->email)->subject('OEL payment '.$status));
+            } catch (\Throwable $error) {
+                // Even a logging error must not turn a committed payment into a retry.
+                try {
+                    report($error);
+                } catch (\Throwable) {
+                    error_log('Payment notification failed for ledger entry '.$data->id);
+                }
+            }
+        });
+
+        return response()->json(['status' => true, 'success' => true, 'message' => 'Payment added.', 'id' => $data->id]);
     }
 
   
@@ -1561,49 +1698,115 @@ class StudentController extends Controller
     public function delete_payment_link(Request $request)
     {
         $payment = PaymentsLink::find($request->score_id);
-        if ($payment) {
-            $payment->delete();
-            return response()->json(['success' => 'Payment link deleted successfully']);
-        } else {
-            return response()->json(['error' => 'Payment link not found']);
+        if (!$payment) {
+            return response()->json(['success' => false, 'message' => 'Payment entry not found.'], 404);
         }
+        if ($student = Student::where('email', $payment->email)->first()) {
+            $this->authorizePaymentAccess($student);
+        }
+        Payment::where('fallowp_unique_id', $payment->fallowp_unique_id)->delete();
+        $payment->delete();
+
+        return response()->json(['success' => true, 'message' => 'Payment entry deleted.']);
+    }
+
+    public function markPaymentPaid(Request $request)
+    {
+        $request->validate(['id' => ['required']]);
+        $payment = PaymentsLink::find($request->id);
+        if (!$payment) {
+            return response()->json(['success' => false, 'message' => 'Payment entry not found.'], 404);
+        }
+        $student = Student::where('email', $payment->email)->first();
+        if ($student) {
+            $this->authorizePaymentAccess($student);
+        }
+        if ($payment->payment_type_remarks !== 'applied_program_pay_later') {
+            return response()->json(['success' => false, 'message' => 'This entry is already paid.'], 422);
+        }
+        $payment->payment_type_remarks = '';
+        $payment->payment_mode = $payment->payment_mode ?: 'UPI';
+        $payment->save();
+        Payment::create([
+            'payment_id' => $payment->id,
+            'payment_method' => $payment->payment_mode,
+            'fallowp_unique_id' => $payment->fallowp_unique_id,
+            'user_id' => $payment->user_id,
+            'customer_email' => $payment->email,
+            'amount' => $payment->amount,
+            'payment_status' => 'success',
+            'json_response' => 'null',
+        ]);
+
+        return response()->json(['success' => true, 'message' => 'Marked as paid.']);
+    }
+
+    /**
+     * Shared ownership gate for the OEL 360 payment ledger (add/mark paid/delete) -
+     * same rule as the Payments tab itself: Administrators see everything, agents see
+     * their own sub-tree, everyone else only their own students.
+     */
+    private function authorizePaymentAccess(Student $student): void
+    {
+        $user = Auth::user();
+        abort_unless($user->can('application.view'), 403);
+        if ($user->hasRole('Administrator')) {
+            return;
+        }
+        $allowedOwners = [$user->id];
+        if ($user->hasRole('agent')) {
+            $allowedOwners = User::where('added_by', $user->id)->whereNotIn('admin_type', ['student'])->pluck('id')->all();
+            $allowedOwners[] = $user->id;
+        }
+        abort_unless(in_array($student->added_by, $allowedOwners), 403);
     }
 
 
-    public function applied_program()
+    public function student_oel_360()
     {
-
-        $student_user = Auth::user();
-        
-        $student_id = Student::where('user_id', $student_user->id)->select('user_id', 'id')->first();
-       
-        if (empty($student_id)) {
-            abort(404);
+        $record = DB::table('tbl_three_sixtee')->where('sba_id', $this->currentStudentId())->first();
+        $journey = $record ? (object) [
+            'joining_date' => $record->joining_date,
+            'visa_application' => $record->visa_application,
+        ] : null;
+        $program = null;
+        $timeline = null;
+        $ledger = collect();
+        $counsellor = null;
+        if ($record) {
+            $programId = filter_var($record->cource_details ?? null, FILTER_VALIDATE_INT);
+            $program = $programId ? Program::with('university_name.country')->find($programId) : null;
+            $timeline = StudentJourney::timeline($record, $program?->name, $program?->university_name?->university_name);
         }
-        $table_three_sixtee = DB::table('tbl_three_sixtee')->where('sba_id', $student_id->id)->select('application', 'visa_application')->first();
-       
-        if (isset($table_three_sixtee->application) && $table_three_sixtee->application != 'null' && $table_three_sixtee->visa_application != 'null') {
-            
-        
-            $application = json_decode($table_three_sixtee->application, true);
-            
-            $visa_application = $table_three_sixtee->visa_application;
-            
-            $applied_application = [];
-            foreach ($application['program_ids'] as $program_id) {
-                $status_key = $program_id . '_application_status';
-                $remarks_key = 'remarks_' . $program_id;
-                if (isset($application[$status_key])) {
-                    $applied_application[$program_id] = $application[$status_key];
-                }
+        $user = Auth::user();
+        if (filled($user->email)) {
+            $counsellor = DB::table('student_by_agent as lead')
+                ->join('users as staff', 'staff.id', '=', 'lead.assigned_to')
+                ->where('lead.student_user_id', $user->id)
+                ->where('staff.is_active', 1)
+                ->where('staff.id', '!=', $user->id)
+                ->whereIn('staff.admin_type', ['admin', 'agent', 'sub_agent'])
+                ->first(['staff.name', 'staff.phone_number', 'staff.email']);
+            if ($record) {
+                $links = PaymentsLink::with('master_service:id,name')->where('user_id', $user->id)
+                    ->whereNotNull('master_service')->orderByDesc('id')
+                    ->get(['master_service', 'amount', 'fallowp_unique_id', 'payment_link']);
+                $statuses = DB::table('payments')->where('customer_email', $user->email)
+                    ->whereIn('fallowp_unique_id', $links->pluck('fallowp_unique_id')->filter()->unique())
+                    ->latest()->get(['fallowp_unique_id', 'payment_status'])
+                    ->unique('fallowp_unique_id')->keyBy('fallowp_unique_id');
+                $ledger = $links->groupBy('master_service')->map(function ($serviceLinks) use ($statuses) {
+                    $paid = $serviceLinks->first(fn ($link) => strtolower((string) $statuses
+                        ->get($link->fallowp_unique_id)?->payment_status) === 'success');
+                    $link = $paid ?? $serviceLinks->first();
+                    return [
+                        'service' => $link->getRelation('master_service')?->name ?? 'Application service',
+                        'amount' => $link->amount,
+                        'paid' => $paid !== null,
+                        'payUrl' => StudentJourney::paymentUrl($link->payment_link),
+                    ];
+                });
             }
-
-          
-        } else {
-            
-            
-            $applied_application = [];
-            $visa_application = null;
         }
 
             $program_applied = PaymentsLink::with([
@@ -1611,10 +1814,7 @@ class StudentController extends Controller
                 'program.university_name:id,university_name',
                 'payments'
             ])
-            ->when(auth()->user()->role == 'student', function ($query) {
-                $query->orWhere('payment_type_remarks', 'applied_program_pay_later')
-                    ->orWhere('payment_type_remarks', 'applied_program');
-            })
+            ->whereIn('payment_type_remarks', ['applied_program_pay_later', 'applied_program'])
             ->where('user_id', $student_id->user_id)
             ->get()
             ->unique('program_id'); // Filter duplicates by program_id at the collection level
@@ -1623,34 +1823,61 @@ class StudentController extends Controller
         return view('admin.student.applied-program', compact('program_applied', 'table_three_sixtee', 'applied_application', 'visa_application'));
     }
 
+    public function applied_program()
+    {
+        $user = Auth::user();
+        $student = Student::where('user_id', $user->id)->firstOrFail();
+        $studentId = $student->id;
+        $program_applied = PaymentsLink::with([
+                'program:id,name,school_id',
+                'program.university_name:id,university_name,country_id',
+                'program.university_name.country:id,name',
+                'payments',
+            ])
+            ->when($user->admin_type === 'student' || $user->hasRole('student'), function ($query) {
+                $query->whereIn('payment_type_remarks', ['applied_program_pay_later', 'applied_program']);
+            })
+            ->where('user_id', $user->id)
+            ->get()
+            ->unique('program_id');
+
+        $programIds = $program_applied->pluck('program_id');
+        $courseStatuses = DB::table('tbl_three_sixtee_course_status')->where('user_id', $user->id)
+            ->whereIn('course_id', $programIds)->get(['course_id', 'course_remarks'])->keyBy('course_id');
+        $visaStatuses = DB::table('tbl_three_sixtee')->where('user_id', $user->id)
+            ->whereIn('cource_details', $programIds)->get(['cource_details', 'visa_application'])->keyBy('cource_details');
+        $completion = null;
+        if ($program_applied->isNotEmpty()) {
+            $history = DB::table('education_history')->where('student_id', $studentId)->first();
+            $schools = $history ? DB::table('school_attended')->where('student_id', $studentId)->get() : collect();
+            $documents = DB::table('student_documents')->where('student_id', $studentId)->get(['document_type']);
+            $hasTests = DB::table('test_scores')->where('student_id', $studentId)->exists()
+                || DB::table('additional_qualification')->where('student_id', $studentId)->whereIn('type', ['GRE', 'GMAT'])->exists();
+            $completion = app(StudentProfileCompletion::class)->calculate(
+                $student, $history, $schools, $documents, $hasTests,
+                $history ? app(StudentEducation::class)->cards() : StudentDocumentUploads::CERTIFICATES
+            );
+        }
+
+        return view('admin.student.applied-program', compact('program_applied', 'studentId', 'courseStatuses', 'visaStatuses', 'completion'));
+    }
 
     public function delete_program($id)
     {
-            if (empty($id)) {
-                abort(404);
-            }
-            $program_applied = PaymentsLink::with([
-                'program:id,name,school_id',
-                'program.university_name:id,university_name',
-                'payments'
-            ])
-            ->when(auth()->user()->role == 'student', function ($query) {
-                $query->orWhere('payment_type_remarks', 'applied_program_pay_later')
-                    ->orWhere('payment_type_remarks', 'applied_program');
+        $user = Auth::user();
+        $program = PaymentsLink::where('user_id', $user->id)
+            ->when($user->admin_type === 'student' || $user->hasRole('student'), function ($query) {
+                $query->whereIn('payment_type_remarks', ['applied_program_pay_later', 'applied_program']);
             })
-            ->where('user_id', auth()->user()->id)
-            ->find($id);
-        if ($program_applied) {
-            $program_applied->delete();
-        }
+            ->findOrFail($id);
+        $program->delete();
+
         return redirect(url('student/applied-program'));
     }
 
     public function get_school_attendend(Request $request)
     {
-        $user_id = Auth::user()->id;
-        $about_student = DB::table('student')->where('user_id', $user_id)->first();
-        $school_attendend = StudentAttendence::with('country:name,id', 'province:id,country_id,name', 'student:first_name,last_name,id', 'documents:id,name')->where('student_id', $about_student->id)->get();
+        $school_attendend = StudentAttendence::with('country:name,id', 'province:id,country_id,name', 'student:first_name,last_name,id', 'documents:id,name')->where('student_id', $this->currentStudentId())->get();
         return response()->json(['success' => true, 'school_attendend' => $school_attendend]);
     }
 
@@ -1669,6 +1896,9 @@ class StudentController extends Controller
 
     public function check_student_attended(Request $request)
     {
+        if ($request->routeIs('student.check-education-attended')) {
+            $this->currentStudentId();
+        }
         $document = Documents::where('program_level_id', $request->program_level_id)->count();
         if ($document == $request->checkedCount) {
             $status = True;
@@ -1680,7 +1910,7 @@ class StudentController extends Controller
 
     public function get_student_attendence($id)
     {
-        $school_attended = SchoolAttended::where('id', $id)->first();
+        $school_attended = $this->ownedStudentRow('school_attended', $id);
         return response()->json(['success' => true, 'school_attended' => $school_attended]);
     }
 

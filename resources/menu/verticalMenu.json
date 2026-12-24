@@ -8,32 +8,6 @@
             "permission": "dashboard.view"
         },
         {
-            "name": "Application",
-            "icon": "menu-icon tf-icons fas fa-graduation-cap",
-            "slug": "application",
-            "permission": [
-                "application.view",
-                "learning_franchise.view",
-                "learning_agents.view",
-                "learning_student.view",
-                "oel_360.view"
-            ],
-            "submenu": [
-                {
-                    "url": "admin/total-applied-program",
-                    "name": "All Applications",
-                    "slug": "all-application",
-                    "permission": "application.view"
-                },
-                {
-                    "url": "/admin/oel-360",
-                    "name": "oel 360",
-                    "slug": "admin-oel-360",
-                    "permission": "oel_360.view"
-                }
-            ]
-        },
-        {
             "name": "Landing Page",
             "icon": "menu-icon tf-icons fas fa-home fs-5",
             "slug": "landing-page",
@@ -114,12 +88,6 @@
                     "permission": "leads_dashboard.view"
                 },
                 {
-                    "url": "/admin/add-leads",
-                    "name": "Add Leads",
-                    "slug": "admin-add-leads",
-                    "permission": "add_leads.view"
-                },
-                {
                     "url": "/admin/leads-lists",
                     "name": "Leads List",
                     "slug": "admin-leads-lists",
@@ -130,12 +98,6 @@
                     "name": "Bulk Upload",
                     "slug": "admin-bulk-upload",
                     "permission": "bulk_upload.view"
-                },
-                {
-                    "url": "/admin/pending-lead",
-                    "name": "Pending Lead",
-                    "slug": "admin-pending-lead",
-                    "permission": "pending_lead.view"
                 }
             ]
         },
@@ -257,6 +219,8 @@
             "slug": "student",
             "permission": [
                 "student.view",
+                "application.view",
+                "oel_360.view",
                 "student_apply_question.view",
                 "student_assistance.view",
                 "student_enquiry_log.view",
@@ -266,9 +230,15 @@
             "submenu": [
                 {
                     "url": "/admin/student-list",
-                    "name": "Student List",
+                    "name": "Students Workspace",
                     "slug": "admin-student-list",
-                    "permission": "student.view"
+                    "permission": ["student.view", "oel_360.view"]
+                },
+                {
+                    "url": "admin/total-applied-program",
+                    "name": "All Applications",
+                    "slug": "all-application",
+                    "permission": "application.view"
                 },
                 {
                     "url": "/admin/student-apply-question",
@@ -671,7 +641,7 @@
             ]
         },
         {
-            "url": "admin/apply-oel-360",
+            "url": "student/oel-360",
             "name": "oel 360",
             "icon": "menu-icon tf-icons las la-tachometer-alt",
             "slug": "admin-apply-oel-360",

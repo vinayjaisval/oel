@@ -1,66 +1,43 @@
-@extends('admin.include.app')
+@extends('admin.leads.layout')
+
 @section('main-content')
-<div class="page-header">
-    <div class="row">
-      <div class="card card-buttons">
-        <div class="card-body">
-          <div class="row">
-            <div class="col-md-12">
-              <ol class="breadcrumb text-muted mb-0">
-                <li class="breadcrumb-item">
-                <a href="{{route('dashboard')}}"> Dashboard</a>
-                </li>
-                <li class="breadcrumb-item text-muted"> Bulk Upload </li>
-              </ol>
-            </div>
-          </div>
+<div class="oel-leads">
+    <main>
+        <div class="ph">
+            <h1>Bulk upload</h1>
+            <a href="{{ asset('leads.xlsx') }}" class="btn" download>Download template</a>
         </div>
-      </div>
-    </div>
-  </div>
-  <div class="row px-0">
-    <div class="card card-stretch-full mx-0 px-0 mt-0 pt-0">
-      <div class="card-body px-0 pt-0">
-        <div class="card-header table_heading mx-0 mt-0">
-          <h5 class="card-title text-white py-0"> Add Lead</h5>
-        </div>
-        @if(session('success'))
-            <div class="alert alert-success">
-                {{ session('success') }}
-            </div>
-        @endif
-        <br>
-        <div class="col-12 ps-md-4"></div>
-        <br>
-        <div class="col-12 ps-md-4">
-          <form class="row g-4" action="{{route('excel-sheet-leads')}}" enctype="multipart/form-data" method="POST">
+
+        <form id="lead-bulk-upload" class="card tb lead-form-card" action="{{ route('excel-sheet-leads') }}" enctype="multipart/form-data" method="POST">
             @csrf
-            <div class="row">
-              <div class="col-md-12">
-                <label> &nbsp;&nbsp;Upload Excel File : <span class="text-danger">*</span>
-                </label>
-                <span class="text-muted">Format: .csv</span>
-                <input type="file" name="file" multiple="" class="form-control file-input-adss" required="">
-              </div>
-              <div class="col-md-12">
-                <br>
-                <a href="{{ asset('leads.xlsx') }}" class="btn btn-success" download>
-                  <i class="fa-solid fa-download"></i> 
-                </a>
-
-                <button type="submit" class="mybtn px-5">Upload</button>
-              </div>
+            <div class="drop" data-drop-zone>
+                <b>Drop a CSV or Excel file here</b>
+                <span class="hint" id="lead-upload-hint">Accepted formats: .csv, .xlsx, .xls. Use the download template for column headings.</span>
+                <label class="btn navy" for="lead-upload-file">Choose file</label>
+                <input class="sr" id="lead-upload-file" type="file" name="file" accept=".csv,.xlsx,.xls"
+                       aria-describedby="lead-upload-hint lead-upload-feedback" required
+                       @error('file') aria-invalid="true" @enderror>
             </div>
-          </form>
-        </div>
-        <div></div>
-        <br>
-      </div>
-    </div>
-  </div>
+            <div id="lead-upload-feedback" class="lead-upload-feedback" aria-live="polite">
+                @if(session('success'))
+                    <div class="note n-ok" role="status">{{ session('success') }}</div>
+                @endif
+                @foreach($errors->all() as $error)
+                    <div class="note n-warn" role="alert" data-upload-server-error>{{ $error }}</div>
+                @endforeach
+                <div class="note n-warn" data-file-error role="alert" hidden></div>
+                <div class="hint" data-selected-file></div>
+            </div>
+            <div class="fnav">
+                <button type="submit" class="btn go">Upload</button>
+                <span class="hint" data-upload-status role="status"></span>
+            </div>
+            <div class="note n-info">Rows without a name or phone number and rows with an existing email are skipped. A matching phone number can update an existing lead.</div>
+        </form>
+    </main>
+</div>
 @endsection
+
 @section('scripts')
-<script src="{{asset('assets/js/jquery-3.7.1.js')}}"></script>
-
+<script defer src="{{ asset('assets/js/lead-bulk-upload.js') }}"></script>
 @endsection
-

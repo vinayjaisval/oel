@@ -7,6 +7,32 @@ use DB;
 class Program extends Model
 {
     protected $table = 'program';
+    protected $hidden = ['rejection_reason', 'rejection_note', 'rejected_by', 'rejected_at'];
+    protected $casts = ['rejected_at' => 'datetime'];
+
+    public const REASONS = [
+        'Duplicate program', 'Wrong university', 'Missing fees / intake', 'Program discontinued', 'Other',
+    ];
+
+    public function reviewer()
+    {
+        return $this->belongsTo(User::class, 'rejected_by');
+    }
+
+    // Earlier rejections stored the optional note after an em dash.
+    public function rejectionDetails(): array
+    {
+        $parts = explode(' — ', (string) $this->rejection_reason, 2);
+        return [$parts[0], $this->rejection_note ?? $parts[1] ?? null];
+    }
+
+    public function clearRejection(): void
+    {
+        $this->rejection_reason = $this->rejection_note = null;
+        $this->rejected_by = $this->rejected_at = null;
+    }
+
+
     // protected $fillable = [
     //     'name','description','school_id','program_level_id','length','application_fee','tution_fee',
     //     'cost_of_living_fee','currency','intake','education_level_id','min_gpa','other_requirements','extra_notes',

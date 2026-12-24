@@ -52,6 +52,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 use App\Mail\PaymentLinkEmail;
 use App\Models\LeadQuality;
 use App\Models\ProgramLevel;
@@ -100,387 +101,82 @@ class LeadsManageCotroller extends Controller
 
     public function leadsDashboard(Request $request)
     {
+        return view('admin.leads.dashboard', [
+            'stats' => $this->leadDashboardStats($request),
+            'leadStatuses' => MasterLeadStatus::orderBy('id')->get(),
+        ]);
+    }
 
-        $id = Auth::user()->id;
-        $users = DB::table('users')->WHERE('id', $id)->first();
-        $user_type = $users->admin_type;
-        $user_ids = $users->id;
-        // Total Leads
-        $total_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_leads = StudentByAgent::count();
-        } else if ($user_type == 'agent') {
+    /**
+     * Single definition for every dashboard tile, built on StudentByAgent::scopeVisibleTo()
+     * so each tile's count always equals the row count the list page would show for the
+     * same filter (same scope used by filterLeads() and fetch_leads()).
+     *
+     * Previously this was ~15 separate COUNT queries (one per tile, several looking up a
+     * MasterLeadStatus id by name first). Now: one GROUP BY for the 7 status tiles, one
+     * combined conditional-aggregate query for upcoming/missed/pending/assigned/
+     * non_allocated/profile_created, one for the quality bands, one for payment-links-
+     * failed, one for the upcoming-calls list — 5 queries total, cached 5 minutes per
+     * user (visibility scope is per-user, so the cache key is too).
+     */
+    private function leadDashboardStats(Request $request): array
+    {
+        $user = Auth::user();
 
+        return Cache::remember("leads_dashboard_stats:{$user->id}", 300, function () use ($user) {
+            $now = now()->toDateTimeString();
 
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
+            $byStatus = StudentByAgent::visibleTo($user)
+                ->selectRaw('lead_status, COUNT(*) as cnt')
+                ->groupBy('lead_status')
+                ->pluck('cnt', 'lead_status');
 
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $total_leads = $query->get();
-            $total_leads = count($total_leads);
-        } else if ($user_type == 'sub_agent' || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_leads = StudentByAgent::where("assigned_to", $user_ids)->orwhere('user_id', $user_ids)->count();
-        }
-        // Cold Lead
-        $lead_status = MasterLeadStatus::where("name", "Cold")->first();
-        $lead_status_id = $lead_status ? $lead_status->id : null;
-        $total_cold_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_cold_leads = StudentByAgent::where('lead_status', $lead_status_id)->count();
-        } else if ($user_type == 'agent') {
+            $aggregates = StudentByAgent::visibleTo($user)->selectRaw(
+                'SUM(CASE WHEN next_calling_date > ? AND lead_status NOT IN (5,7) THEN 1 ELSE 0 END) as upcoming,
+                 SUM(CASE WHEN next_calling_date < ? AND lead_status NOT IN (5,7) THEN 1 ELSE 0 END) as missed,
+                 SUM(CASE WHEN assigned_to IS NULL THEN 1 ELSE 0 END) as pending,
+                 SUM(CASE WHEN assigned_to IS NOT NULL THEN 1 ELSE 0 END) as assigned,
+                 SUM(CASE WHEN added_by_agent_id IS NULL THEN 1 ELSE 0 END) as non_allocated,
+                 SUM(CASE WHEN student_user_id IS NOT NULL THEN 1 ELSE 0 END) as profile_created',
+                [$now, $now]
+            )->first();
 
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $query->where('lead_status', $lead_status_id)->get();
-            $total_cold_leads =  $query->count();
-        } else if ($user_type == 'sub_agent'  || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_cold_leads = StudentByAgent::where(function ($q) use ($user_ids) {
-                return $q->where("assigned_to", $user_ids)
-                    ->orWhere('user_id', $user_ids);
-            })->where('lead_status', $lead_status_id)->count();
-        }
-        // Hot Lead
-        $lead_status = MasterLeadStatus::where("name", "Hot")->first();
-        $lead_status_hot_id = $lead_status ? $lead_status->id : null;
-        $total_hot_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_hot_leads = StudentByAgent::where('lead_status', $lead_status_hot_id)->count();
-        } else if ($user_type == 'agent') {
+            $quality = StudentByAgent::visibleTo($user)
+                ->leftJoin('lead_status_quality', 'lead_status_quality.student_id', '=', 'student_by_agent.id')
+                ->selectRaw(
+                    'SUM(CASE WHEN lead_status_quality.total_status <= 5 THEN 1 ELSE 0 END) as low,
+                     SUM(CASE WHEN lead_status_quality.total_status > 5 AND lead_status_quality.total_status <= 7.5 THEN 1 ELSE 0 END) as medium,
+                     SUM(CASE WHEN lead_status_quality.total_status > 7.5 THEN 1 ELSE 0 END) as high'
+                )->first();
 
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $query->where('lead_status', $lead_status_hot_id)->get();
-            $total_hot_leads =  $query->count();
-        } else if ($user_type == 'sub_agent'  || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_hot_leads = StudentByAgent::where(function ($q) use ($user_ids) {
-                return $q->where("assigned_to", $user_ids)
-                    ->orWhere('user_id', $user_ids);
-            })->where('lead_status', $lead_status_hot_id)->count();
-        }
-        // Future Lead
-        $lead_status = MasterLeadStatus::where("name", "Future Lead")->first();
-        $lead_status_future_id = $lead_status ? $lead_status->id : null;
-        $total_future_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_future_leads = StudentByAgent::where('lead_status', $lead_status_future_id)->count();
-        } else if ($user_type == 'agent') {
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $query->where('lead_status', $lead_status_future_id)->get();
-            $total_future_leads =  $query->count();
-        } else if ($user_type == 'sub_agent'  || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_future_leads = StudentByAgent::where(function ($q) use ($user_ids) {
-                return $q->where("assigned_to", $user_ids)
-                    ->orWhere('user_id', $user_ids);
-            })->where('lead_status', $lead_status_future_id)->count();
-        }
-        // New Lead
-        $lead_status = MasterLeadStatus::where("name", "New")->first();
-        $lead_status_new_id = $lead_status ? $lead_status->id : null;
-        // $lead_status_new_id = MasterLeadStatus::where("name", "New")->first()->id;
+            $linksFailed = PaymentsLink::where('link_status', 'failed')
+                ->whereIn('user_id', StudentByAgent::visibleTo($user)->select('id'))
+                ->count();
 
-        $total_new_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_new_leads = StudentByAgent::where('lead_status', $lead_status_new_id)->count();
-        } else if ($user_type == 'agent') {
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-
-
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $query->where('lead_status', $lead_status_new_id);
-            $total_new_leads = $query->get();
-
-            $total_new_leads = count($total_new_leads);
-
-            // dd($total_new_leads);
-        } else if ($user_type == 'sub_agent'  || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_new_leads = StudentByAgent::where(function ($q) use ($user_ids) {
-                return $q->where("assigned_to", $user_ids)
-                    ->orWhere('user_id', $user_ids);
-            })->where('lead_status', $lead_status_new_id)->count();
-        }
-        $lead_status = MasterLeadStatus::where("name", "Not Useful")->first();
-        $lead_status_not_userful_id = $lead_status ? $lead_status->id : null;
-
-        $total_not_useful_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_not_useful_leads = StudentByAgent::where('lead_status', $lead_status_not_userful_id)->count();
-        } else if ($user_type == 'agent') {
-
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $query->where('lead_status', $lead_status_not_userful_id)->get();
-            $total_not_useful_leads =  $query->count();
-        } else if ($user_type == 'sub_agent'  || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_not_useful_leads = StudentByAgent::where(function ($q) use ($user_ids) {
-                return $q->where("assigned_to", $user_ids)
-                    ->orWhere('user_id', $user_ids);
-            })->where('lead_status', $lead_status_not_userful_id)->count();
-        }
-        // Warm Lead
-        $lead_status = MasterLeadStatus::where("name", "Warm")->first();
-        $lead_status_warm_id = $lead_status ? $lead_status->id : null;
-
-        $total_warm_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_warm_leads = StudentByAgent::where('lead_status', $lead_status_warm_id)->count();
-        } else if ($user_type == 'agent') {
-
-
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $query->where('lead_status', $lead_status_warm_id)->get();
-            $total_warm_leads =  $query->count();
-        } else if ($user_type == 'sub_agent'  || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_warm_leads = StudentByAgent::where(function ($q) use ($user_ids) {
-                return $q->where("assigned_to", $user_ids)
-                    ->orWhere('user_id', $user_ids);
-            })->where('lead_status', $lead_status_warm_id)->count();
-        }
-        // Closed Leads
-        $lead_status = MasterLeadStatus::where("name", "Closed")->first();
-        $lead_status_closed_id = $lead_status ? $lead_status->id : null;
-        $total_closed_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_closed_leads = StudentByAgent::where('lead_status', $lead_status_closed_id)->count();
-        } else if ($user_type == 'agent') {
-
-
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $query->where('lead_status', $lead_status_closed_id)->get();
-            $total_closed_leads =  $query->count();
-        } else if ($user_type == 'sub_agent'  || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_closed_leads = StudentByAgent::where(function ($q) use ($user_ids) {
-                return $q->where("assigned_to", $user_ids)
-                    ->orWhere('user_id', $user_ids);
-            })->where('lead_status', $lead_status_closed_id)->count();
-        }
-
-        // Total Assigned Leads --
-        $total_assigned_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_assigned_leads = StudentByAgent::whereNotNull("assigned_to")->count();
-        } else if ($user_type == 'agent') {
-
-
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $query->whereNotNull("assigned_to")->get();
-            $total_assigned_leads =  $query->count();
-
-            // $total_assigned_leads = StudentByAgent::where("assigned_to", $user_ids)->count();
-
-        } else if ($user_type == 'sub_agent'  || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_assigned_leads = StudentByAgent::where("assigned_to", $user_ids)->count();
-        }
-
-        // Total non-allocated Leads --
-        $total_non_allocated_leads = 0;
-        if ($user_type == 'Administrator') {
-            $total_non_allocated_leads = StudentByAgent::whereNull('added_by_agent_id')->count();
-        } else if ($user_type == 'agent') {
-
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-            $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-            $query->whereNull("added_by_agent_id")->get();
-            $total_non_allocated_leads =  $query->count();
-
-
-            // $total_non_allocated_leads = StudentByAgent::where('assigned_to', $user_ids)->whereNull('added_by_agent_id')->count();
-        } else if ($user_type == 'sub_agent'  || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $total_non_allocated_leads = StudentByAgent::where('assigned_to', $user_ids)->whereNull('added_by_agent_id')->count();
-        }
-
-        // Next Leads
-        $next_leads = [];
-        $currentDateTime = now()->toDateTimeString(); // Get current date and time in 'YYYY-MM-DD HH:MM:SS' format
-
-        if ($user_type == 'Administrator') {
-
-            $next_leads_query = StudentByAgent::where(DB::raw('next_calling_date'), '>', $currentDateTime)->where('lead_status', '<>', '5')->where('lead_status', '<>', '7')->orderBy('next_calling_date', 'asc');
-        } else if ($user_type == 'agent') {
-
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
-            $next_leads_query = StudentByAgent::whereRaw("assigned_to IN($user)")->where(DB::raw('next_calling_date'), '>', $currentDateTime)->where('lead_status', '<>', '5')->where('lead_status', '<>', '7')->orderBy('next_calling_date', 'asc');
-        } elseif ($user_type == 'sub_agent' || $user_type == 'visa' || $user_type == 'Digital Marketing' || $user_type == 'Data oprator') {
-            $next_leads_query = StudentByAgent::where(DB::raw('next_calling_date'), '>', $currentDateTime)->where('lead_status', '<>', '5')->where('lead_status', '<>', '7')->Where('assigned_to', $user_ids)->orderBy('next_calling_date', 'asc');
-        }
-        $next_leads = $next_leads_query->paginate(10, ['*'], 'upcoming_lead_page');
-        $total_upcoming_leads = $next_leads_query->count();
-
-        // miss leads
-        if (Auth::user()->hasRole('Administrator')) {
-            $next_leads_missed = StudentByAgent::where(DB::raw('next_calling_date'), '<', $currentDateTime)->where('lead_status', '<>', '5')->where('lead_status', '<>', '7')->orderBy('next_calling_date', 'asc')
+            $upcomingCalls = StudentByAgent::visibleTo($user)
+                ->where('next_calling_date', '>', $now)
+                ->whereNotIn('lead_status', [5, 7])
+                ->orderBy('next_calling_date')
+                ->limit(8)
                 ->get();
-        } elseif ($user_type == 'agent') {
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_ids");
-            $commaList = null;
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user = $commaList . $user_ids;
 
-
-            $next_leads_missed = StudentByAgent::whereRaw("assigned_to IN($user)")->where(DB::raw('next_calling_date'), '<', $currentDateTime)->where('lead_status', '<>', '5')->where('lead_status', '<>', '7')->orderBy('next_calling_date', 'asc')
-                ->get();
-        } 
-        
-                            // elseif ($user_type == 'sub_agent') {
-                            //     $next_leads_missed = StudentByAgent::where(DB::raw('next_calling_date'), '<', $currentDateTime)->where('lead_status', '<>', '5')->where('lead_status', '<>', '7')->Where('assigned_to', Auth::user()->id)->orderBy('next_calling_date', 'asc')
-                            //         ->get();
-                            // }
-
-
-                        elseif (
-                    $user_type == 'sub_agent' ||
-                    $user_type == 'visa' ||
-                    $user_type == 'Digital Marketing' ||
-                    $user_type == 'Data oprator'
-                ) {
-
-                    $next_leads_missed = StudentByAgent::where('next_calling_date', '<', $currentDateTime)
-                        ->where('lead_status', '<>', '5')
-                        ->where('lead_status', '<>', '7')
-                        ->where('assigned_to', $user_ids)
-                        ->orderBy('next_calling_date', 'asc')
-                        ->get();
-                }
-
-        $count_next_leads_miss = $next_leads_missed->count();
-
-
-
-
-
-
-
-        $baseQuery = StudentByAgent::orderBy('id', 'desc');
-
-        // Apply role-based filtering to base query
-        if ($user_type == 'Administrator') {
-            // No filter needed
-        } elseif ($user_type == 'agent') {
-            $agents = DB::table('users')->where('added_by', $user_ids)->pluck('id')->toArray();
-            $agents[] = $user_ids;
-            $baseQuery->whereIn('assigned_to', $agents);
-        } elseif ($user_type == 'sub_agent') {
-            $baseQuery->where('assigned_to', $user_ids);
-        }
-
-        // Define quality levels
-        $lowLimit = 5;
-        $mediumLimit = 7.5;
-
-        // Clone and apply filters for each quality
-        $counts_quality_low = (clone $baseQuery)->whereHas('leadStatusQuality', function ($q) use ($lowLimit) {
-            $q->where('total_status', '<=', $lowLimit);
-        })->count();
-
-        $counts_quality_medium = (clone $baseQuery)->whereHas('leadStatusQuality', function ($q) use ($lowLimit, $mediumLimit) {
-            $q->whereBetween('total_status', [$lowLimit + 0.1, $mediumLimit]);
-        })->count();
-
-        $counts_quality_high = (clone $baseQuery)->whereHas('leadStatusQuality', function ($q) use ($mediumLimit) {
-            $q->where('total_status', '>', $mediumLimit);
-        })->count();
-
-        // Output or return
-
-
-        // return response()->json([
-        //     'Low' => $counts_quality_low,
-        //     'Medium' => $counts_quality_medium,
-        //     'High' => $counts_quality_high,
-        // ]);
-
-
-
-        // $lowStatuses = 5; // Define Low Quality
-        // $mediumStatuses = 7.5; // Define Medium Quality
-        // $highStatuses = 10; // Define High Quality
-
-        // $counts_quality = [
-        //     'Low' => LeadStatusQuality::where('total_status', '<=', $lowStatuses)->count(),
-
-        //     'High' => LeadStatusQuality::where('total_status', '>', $mediumStatuses)->count(),
-        // ];
-
-
-        $data = array(
-            "total_leads" => $total_leads,
-            'total_upcoming_leads' => $total_upcoming_leads,
-            'count_next_leads_miss' => $count_next_leads_miss,
-            "total_cold_leads" => $total_cold_leads,
-            "total_hot_leads" => $total_hot_leads,
-            "total_future_leads" => $total_future_leads,
-            "total_new_leads" => $total_new_leads,
-            "total_not_useful_leads" => $total_not_useful_leads,
-            "total_warm_leads" => $total_warm_leads,
-            "total_closed_leads" => $total_closed_leads,
-            "total_assigned_leads" => $total_assigned_leads,
-            "total_non_allocated_leads" => $total_non_allocated_leads,
-            'Low' => $counts_quality_low,
-            'Medium' => $counts_quality_medium,
-            'High' => $counts_quality_high,
-
-        );
-
-        return view('admin.leads.dashboard', compact('data', 'next_leads', 'counts_quality_low', 'counts_quality_high'));
+            return [
+                'total' => (int) $byStatus->sum(),
+                'by_status' => $byStatus, // [status_id => count]
+                'upcoming' => (int) $aggregates->upcoming,
+                'missed' => (int) $aggregates->missed,
+                'pending' => (int) $aggregates->pending,
+                'assigned' => (int) $aggregates->assigned,
+                'non_allocated' => (int) $aggregates->non_allocated,
+                'profile_created' => (int) $aggregates->profile_created,
+                'links_failed' => $linksFailed,
+                'quality_low' => (int) $quality->low,
+                'quality_medium' => (int) $quality->medium,
+                'quality_high' => (int) $quality->high,
+                'upcoming_calls' => $upcomingCalls,
+                'cached_at' => now()->toDateTimeString(),
+            ];
+        });
     }
 
 
@@ -506,23 +202,7 @@ class LeadsManageCotroller extends Controller
 
     public function edit_lead_data(Request $request, $id)
     {
-
-        $user = auth()->user();
-        $castes = Caste::where("status", 1)->get();
-        $subjects = Program::where('is_approved', 1)
-            ->select('id', 'name')
-            ->orderBy('name', 'asc') // or 'desc'
-            ->take(20)
-            ->get();
-        $countries = Country::where('is_active', 1)->get();
-        $lead_status = MasterLeadStatus::where("status", 1)->orderBy('name', 'ASC')->get();
-        $source = Source::where("status", 1)->orderBy('name', 'ASC')->get();
-        $progLabel = EducationLevel::All();
-        $preproLabel = Fieldsofstudytype::All();
-        $interested = Intrested::WHERE('is_deleted', '0')->get();
-        $studentData = StudentByAgent::where('id', $id)->first();
-        // dd($studentData->phone_number);
-        return view('admin.leads.edit_lead', compact('studentData', 'preproLabel', 'castes', 'interested', 'subjects', 'countries', 'lead_status', 'source', 'progLabel'));
+        return $this->leadDetail($request, $id, 'edit');
     }
 
 
@@ -708,59 +388,17 @@ class LeadsManageCotroller extends Controller
 
         $user_id = $user->id;
 
-        // Start with the base query for StudentByAgent
-        $lead_list = StudentByAgent::orderBy('id', 'desc');
+        // Start with the base query for StudentByAgent, scoped to what this role can see
+        // (StudentByAgent::scopeVisibleTo() — single definition shared with the dashboard and fetch_leads()).
+        $lead_list = StudentByAgent::visibleTo($user)->orderBy('id', 'desc');
 
-        if ($user->hasRole('agent')) {
-            $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = ?", [$user_id]);
-            $commaList = '';
-            foreach ($agents as $agent) {
-                $commaList .= $agent->id . ',';
-            }
-            $user_ids = rtrim($commaList, ',') . ',' . $user_id;
-
-            $lead_list->where(function ($query) use ($user_ids) {
-                $query->whereIn('assigned_to', explode(',', $user_ids));
-            });
+        // "Pending" chip — same definition pending_leads() always used (assigned_to IS
+        // NULL). Full chip set (Upcoming/Missed/Profile created/etc.) lands with the
+        // list redesign; this one is wired early so the pending-lead redirect doesn't
+        // regress the filter it used to apply.
+        if ($request->chip === 'pending') {
+            $lead_list->whereNull('assigned_to');
         }
-
-        // Handling different roles
-        // if ($user->hasRole('visa') || $user->hasRole('Digital Marketing') || $user->hasRole('Application Punching') || $user->hasRole('sub_agent')) {
-        //     $lead_list->where(function ($query) use ($user_id) {
-        //         $query->where('assigned_to', $user_id)
-        //             ->orWhere('user_id', $user_id);
-        //     });
-        // }
-
-
-        // Visa, Application Punching, Sub Agent — old logic
-        if (
-            $user->hasRole('visa')
-            || $user->hasRole('Application Punching')
-            || $user->hasRole('sub_agent')
-        ) {
-
-            $lead_list->where(function ($query) use ($user_id) {
-                $query->where('assigned_to', $user_id)
-                    ->orWhere('user_id', $user_id);
-            });
-        }
-
-        // Digital Marketing logic (NEW)
-        if ($user->hasRole('Digital Marketing')) {
-
-            $lead_list->where(function ($query) use ($user_id) {
-                // 1. Apne leads (user_id)
-                $query->where('user_id', $user_id)
-
-                    // 2. Apne assigned leads
-                    ->orWhere('assigned_to', $user_id)
-
-                    // 3. Facebook + Google leads (any user)
-                    ->orWhereIn('source', ['facebook-leads', 'UK Landing Page - Google Ads']);
-            });
-        }
-
 
         // Apply filters from the request
         if ($request->name) {
@@ -815,107 +453,48 @@ class LeadsManageCotroller extends Controller
 
         $currentDateTime = now()->toDateTimeString(); // Get current date and time in 'YYYY-MM-DD HH:MM:SS' format
 
-        // Handling missed leads
+        // Handling missed leads (role scoping already applied above via visibleTo())
         if ($request->missed_leads) {
-            if ($user->hasRole('Administrator')) {
-                $lead_list->where(DB::raw('next_calling_date'), '<', $currentDateTime)
-                    ->where('lead_status', '<>', '5')
-                    ->where('lead_status', '<>', '7')
-                    ->orderBy('next_calling_date', 'asc');
-            } elseif ($user->hasRole('agent')) {
-                $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_id");
-                $commaList = null;
-                foreach ($agents as $agent) {
-                    $commaList .= $agent->id . ',';
-                }
-                $user = $commaList . $user_ids;
-
-                // $query = StudentByAgent::whereRaw("assigned_to IN($user)");
-                // $query->whereNull("added_by_agent_id")->get();        
-                // $total_non_allocated_leads=  $query->count();
-
-
-                $lead_list->whereRaw("assigned_to IN($user)")->where(DB::raw('next_calling_date'), '<', $currentDateTime)
-                    ->where('lead_status', '<>', '5')
-                    ->where('lead_status', '<>', '7')
-
-                    ->orderBy('next_calling_date', 'asc');
-            } elseif ($user->hasRole('sub_agent')) {
-                $lead_list->where(DB::raw('next_calling_date'), '<', $currentDateTime)
-                    ->where('lead_status', '<>', '5')
-                    ->where('lead_status', '<>', '7')
-                    ->where('assigned_to', $user_id)
-                    ->orderBy('next_calling_date', 'asc');
-            }
+            $lead_list->where('next_calling_date', '<', $currentDateTime)
+                ->where('lead_status', '<>', '5')
+                ->where('lead_status', '<>', '7')
+                ->orderBy('next_calling_date', 'asc');
         }
 
-        // Handling upcoming leads
+        // Handling upcoming leads (role scoping already applied above via visibleTo())
         if ($request->uppcoming_leads) {
-            if ($user->hasRole('Administrator')) {
-                $lead_list->where(DB::raw('next_calling_date'), '>', $currentDateTime)
-                    ->where('lead_status', '<>', '5')
-                    ->where('lead_status', '<>', '7')
-                    ->orderBy('next_calling_date', 'asc');
-            } elseif ($user->hasRole('agent')) {
-
-                $agents = DB::select("SELECT id FROM `users` WHERE `added_by` = $user_id");
-                $commaList = null;
-                foreach ($agents as $agent) {
-                    $commaList .= $agent->id . ',';
-                }
-                $user = $commaList . $user_ids;
-
-                $lead_list->whereRaw("assigned_to IN($user)")->where(DB::raw('next_calling_date'), '>', $currentDateTime)
-                    ->where('lead_status', '<>', '5')
-                    ->where('lead_status', '<>', '7')
-
-                    ->orderBy('next_calling_date', 'asc');
-            } elseif ($user->hasRole('sub_agent')) {
-                $lead_list->where(DB::raw('next_calling_date'), '>', $currentDateTime)
-                    ->where('lead_status', '<>', '5')
-                    ->where('lead_status', '<>', '7')
-                    ->where('assigned_to', $user_id)
-                    ->orderBy('next_calling_date', 'asc');
-            }
+            $lead_list->where('next_calling_date', '>', $currentDateTime)
+                ->where('lead_status', '<>', '5')
+                ->where('lead_status', '<>', '7')
+                ->orderBy('next_calling_date', 'asc');
         }
 
-        if ($request->lead_quality) {
-
-            $quality = $request->lead_quality; // expected: 'Low' or 'High'
-
-            // Quality thresholds
-            $lowLimit = 5;   // Low Quality ≤ 5
-            $highLimit = 7;  // High Quality > 7
-
-            // Add quality filter
-            if ($quality == 'Low') {
-                $lead_list->whereHas('leadStatusQuality', function ($q) use ($lowLimit) {
-                    $q->where('total_status', '<=', $lowLimit);
-                });
-            } elseif ($quality == 'High') {
-                $lead_list->whereHas('leadStatusQuality', function ($q) use ($highLimit) {
-                    $q->where('total_status', '>=', $highLimit);
-                });
-            }
-
-            // Role-based filtering
-            if ($user->hasRole('Administrator')) {
-                // No additional filtering
-            } elseif ($user->hasRole('agent')) {
-                $agents = DB::table('users')->where('added_by', $user_id)->pluck('id')->toArray();
-                $agents[] = $user_id; // Include own ID
-                $lead_list->whereIn('assigned_to', $agents);
-            } elseif ($user->hasRole('sub_agent')) {
-                $lead_list->where('assigned_to', $user_id);
-            }
+        // Quality bands: ≤5 Low, 5.1–7.5 Medium, >7.5 High — same thresholds used
+        // everywhere else (dashboard tiles, lead_quality_store's own scoring).
+        if ($request->lead_quality === 'Low') {
+            $lead_list->whereHas('leadStatusQuality', fn ($q) => $q->where('total_status', '<=', 5));
+        } elseif ($request->lead_quality === 'Medium') {
+            $lead_list->whereHas('leadStatusQuality', fn ($q) => $q->where('total_status', '>', 5)->where('total_status', '<=', 7.5));
+        } elseif ($request->lead_quality === 'High') {
+            $lead_list->whereHas('leadStatusQuality', fn ($q) => $q->where('total_status', '>', 7.5));
         }
 
+        // Profile created = student_user_id IS NOT NULL (ignore the profile_created string column).
+        if ($request->profile === 'created') {
+            $lead_list->whereNotNull('student_user_id');
+        } elseif ($request->profile === 'not_created') {
+            $lead_list->whereNull('student_user_id');
+        }
 
+        // Payment links that failed to send, for leads visible to this user.
+        if ($request->link_status === 'failed') {
+            $lead_list->whereIn('id', PaymentsLink::where('link_status', 'failed')->select('user_id'));
+        }
 
         return $lead_list;
     }
 
-    public function lead_list(Request $request, $export = null)
+    public function lead_list(Request $request, $action = null)
     {
         ini_set('memory_limit', '1024M');
         set_time_limit(0);
@@ -923,70 +502,95 @@ class LeadsManageCotroller extends Controller
         $lead_list = $this->filterLeads($request);
 
         if ($request->has('export')) {
-
             return Excel::download(
                 new LeadExport($lead_list),
                 'leads.xlsx'
             );
         }
 
-        /*
-    |--------------------------------------------------------------------------
-    | PAGINATION
-    |--------------------------------------------------------------------------
-    */
+        $lead_list = $lead_list
+            ->with(['lead_status_data', 'assigned_to_user', 'added_by_user'])
+            ->paginate(20)
+            ->withQueryString();
 
-        $lead_list = $lead_list->paginate(20);
+        // Per-row "Link failed" badge — cheap because it's scoped to just the 20 ids on
+        // this page, not the whole table.
+        $failedLinkLeadIds = PaymentsLink::where('link_status', 'failed')
+            ->whereIn('user_id', $lead_list->pluck('id'))
+            ->pluck('user_id')
+            ->unique();
+        $lead_list->getCollection()->transform(function ($lead) use ($failedLinkLeadIds) {
+            $lead->link_failed = $failedLinkLeadIds->contains($lead->id);
+            return $lead;
+        });
 
-        /*
-    |--------------------------------------------------------------------------
-    | OTHER DATA
-    |--------------------------------------------------------------------------
-    */
+        $viewData = array_merge(
+            ['lead_list' => $lead_list, 'chipCounts' => $this->leadListChipCounts(Auth::user())],
+            $this->leadListFilterOptions()
+        );
 
-        $countries = Country::where('is_active', 1)->get();
-
-        $lead_status = MasterLeadStatus::get();
-
-        if (Auth::user()->hasRole('Administrator')) {
-
-            $sub_agents = User::where('admin_type', 'sub_agent')
-                ->select('id', 'email', 'name')
-                ->where('is_active', 1)
-                ->get();
-
-            $agents = User::where('admin_type', 'agent')
-                ->select('id', 'email', 'name')
-                ->where('is_active', 1)
-                ->get();
-        } else {
-
-            $sub_agents = User::where('admin_type', 'sub_agent')
-                ->select('id', 'email', 'name')
-                ->where('added_by', Auth::id())
-                ->where('is_active', 1)
-                ->get();
-
-            $agents = User::where('admin_type', 'agent')
-                ->select('id', 'email', 'name')
-                ->where('added_by', Auth::id())
-                ->where('is_active', 1)
-                ->get();
+        // AJAX fragment for the list itself — same existing leads-lists/{action?} route,
+        // not a new top-level page (GET /admin/leads-lists/data).
+        if ($action === 'data') {
+            return view('admin.leads.partials.lead-list-table', $viewData);
         }
 
-        $source = Source::select('name', 'id')->get();
+        return view('admin.leads.lead-list', $viewData);
+    }
 
-        return view(
-            'admin.leads.lead-list',
-            compact(
-                'lead_list',
-                'agents',
-                'countries',
-                'lead_status',
-                'sub_agents',
-                'source'
-            )
-        );
+    private function leadListFilterOptions(): array
+    {
+        $isAdmin = Auth::user()->hasRole('Administrator');
+
+        return [
+            'assignmentOptions' => $this->eligibleLeadAssignees(Auth::user())->orderBy('name')->get(['id', 'name']),
+            'countries' => Country::where('is_active', 1)->get(),
+            'lead_status' => MasterLeadStatus::get(),
+            'source' => Source::select('name', 'id')->get(),
+            'sub_agents' => $isAdmin
+                ? User::where('admin_type', 'sub_agent')->select('id', 'email', 'name')->where('is_active', 1)->get()
+                : User::where('admin_type', 'sub_agent')->select('id', 'email', 'name')->where('added_by', Auth::id())->where('is_active', 1)->get(),
+            'agents' => $isAdmin
+                ? User::where('admin_type', 'agent')->select('id', 'email', 'name')->where('is_active', 1)->get()
+                : User::where('admin_type', 'agent')->select('id', 'email', 'name')->where('added_by', Auth::id())->where('is_active', 1)->get(),
+        ];
+    }
+
+    /**
+     * Chip counts for the list header: All, Pending, Upcoming, Missed, Profile created,
+     * No profile, Link failed, then each status — same scope/definitions as the
+     * dashboard tiles, so a chip's count always equals clicking into it.
+     */
+    private function leadListChipCounts($user): array
+    {
+        $base = StudentByAgent::visibleTo($user);
+        $now = now()->toDateTimeString();
+
+        $agg = (clone $base)->selectRaw(
+            'SUM(CASE WHEN assigned_to IS NULL THEN 1 ELSE 0 END) as pending,
+             SUM(CASE WHEN next_calling_date > ? AND lead_status NOT IN (5,7) THEN 1 ELSE 0 END) as upcoming,
+             SUM(CASE WHEN next_calling_date < ? AND lead_status NOT IN (5,7) THEN 1 ELSE 0 END) as missed,
+             SUM(CASE WHEN student_user_id IS NOT NULL THEN 1 ELSE 0 END) as profile_created,
+             SUM(CASE WHEN student_user_id IS NULL THEN 1 ELSE 0 END) as no_profile',
+            [$now, $now]
+        )->first();
+
+        $byStatus = (clone $base)->selectRaw('lead_status, COUNT(*) as cnt')->groupBy('lead_status')->pluck('cnt', 'lead_status');
+
+        $linkFailed = PaymentsLink::where('link_status', 'failed')
+            ->whereIn('user_id', (clone $base)->select('id'))
+            ->count();
+
+        return [
+            'all' => (int) $byStatus->sum(),
+            'pending' => (int) $agg->pending,
+            'upcoming' => (int) $agg->upcoming,
+            'missed' => (int) $agg->missed,
+            'profile_created' => (int) $agg->profile_created,
+            'no_profile' => (int) $agg->no_profile,
+            'link_failed' => $linkFailed,
+            'by_status' => $byStatus,
+        ];
     }
 
 
@@ -1044,23 +648,112 @@ class LeadsManageCotroller extends Controller
 
     public function manage_lead(Request $request, $id)
     {
-        $studentAgentData = StudentByAgent::with('country')->findOrFail($id);
+        $tab = match ($request->query('tab')) {
+            'payments' => 'payments',
+            'quality' => 'quality',
+            default => 'followup',
+        };
+        return $this->leadDetail($request, $id, $tab);
+    }
 
+    /**
+     * Single page for a lead, tabbed Follow-up / Payments / Details / Edit, reachable
+     * at the pre-existing manage-lead/show-lead/edit-lead URLs (plus ?tab=payments on
+     * manage-lead). Tabs swap client-side via AJAX + history.pushState back to these
+     * same URLs, so a refresh on any of them opens the right tab. When the request is
+     * the AJAX tab-swap fetch (X-Requested-With: XMLHttpRequest), only the lead card
+     * (header + facts + tabs + active tab body) is returned, not the full layout.
+     */
+    private function leadDetail(Request $request, $id, string $activeTab)
+    {
+        abort_unless($request->user()->can('leads_lists.view'), 403);
+        $data = $this->leadDetailData($id, $activeTab);
 
-        $student_id = $id;
-        $masterLeadStatus = MasterLeadStatus::get();
-        $master_service = MasterService::select('name', 'id')->get();
+        if ($request->ajax() || $request->wantsJson()) {
+            return view('admin.leads.partials.lead-card', $data);
+        }
 
+        return view('admin.leads.lead-detail', $data);
+    }
 
-        $follow_up_list = DB::table('user_follow_up')
-            ->join('student_by_agent', 'user_follow_up.student_id', '=', 'student_by_agent.id')
-            ->where('student_id', $id)
-            ->select('user_follow_up.*', 'student_by_agent.name', 'student_by_agent.email')
-            ->latest()
-            ->get();
+    private function leadDetailData($id, string $activeTab): array
+    {
+        $lead = StudentByAgent::visibleTo(auth()->user())->with([
+            'country', 'state', 'caste_data', 'lead_status_data', 'assigned_to_user', 'added_by_user', 'source', 'subject',
+        ])->findOrFail($id);
+
         $leadQuality = LeadStatusQuality::where('student_id', $id)->first();
 
-        return view('admin.leads.manage-leads', compact('studentAgentData', 'leadQuality', 'master_service', 'student_id', 'masterLeadStatus', 'follow_up_list'));
+        $followUps = DB::table('user_follow_up')
+            ->where('student_id', $id)
+            ->orderByDesc('created_at')
+            ->get();
+
+        $paymentsLedger = PaymentsLink::where('user_id', $id)->orderByDesc('created_at')->get();
+        $followUpsByPayment = $followUps->keyBy('fallowp_unique_id');
+
+        $masterServices = MasterService::get(['id', 'name', 'amount', 'status']);
+        $serviceNamesById = $masterServices->pluck('name', 'id');
+
+        $received = 0;
+        $due = 0;
+        $failedCount = 0;
+        foreach ($paymentsLedger as $p) {
+            $net = (float) $p->amount;
+            $serviceId = $p->payment_type ?: $p->master_service;
+            $p->service_name = $serviceNamesById[$serviceId] ?? null;
+            $p->gross_amount = $followUpsByPayment->get($p->fallowp_unique_id)?->amount;
+            $p->pay_url = $p->payment_mode === 'Online' ? url('/pay-now/c?token=' . $p->token) : null;
+
+            if ($p->link_status === 'paid' || $p->payment_mode !== 'Online') {
+                $received += $net;
+            } elseif (in_array($p->link_status, ['failed', 'bounced'], true)) {
+                $failedCount++;
+            } else {
+                $due += $net;
+            }
+        }
+
+        $followUps = $followUps->map(function ($f) use ($serviceNamesById) {
+            $link = PaymentsLink::where('fallowp_unique_id', $f->fallowp_unique_id)->first();
+            $f->payment_line = null;
+            if ($link) {
+                // 'payment_type' is the master-service id for Online payments; legacy
+                // Cash/Cheque/Bank saves put the same id in 'master_service' instead.
+                $serviceId = $link->payment_type ?: $link->master_service;
+                $serviceName = $serviceNamesById[$serviceId] ?? null;
+                $f->payment_line = trim(($serviceName ?? 'Payment') . ' ₹' . number_format($link->amount, 0)
+                    . ' · ' . $link->payment_mode . ' (' . ucfirst($link->link_status ?? 'pending') . ')');
+                if ($f->amount !== null && $link->discount > 0) {
+                    $f->payment_line .= ' · Gross ₹' . number_format($f->amount)
+                        . ' · Discount ₹' . number_format($link->discount);
+                }
+            }
+            return $f;
+        });
+
+        $franchiseName = $lead->added_by ? User::where('id', $lead->added_by)->value('name') : null;
+
+        return [
+            'lead' => $lead,
+            'leadQuality' => $leadQuality,
+            'followUps' => $followUps,
+            'paymentsLedger' => $paymentsLedger,
+            'paymentTotals' => ['received' => $received, 'due' => $due, 'failed' => $failedCount],
+            'masterServices' => $masterServices->where('status', 1)->where('amount', '>', 0),
+            'leadStatuses' => MasterLeadStatus::orderBy('id')->get(),
+            'franchiseName' => $franchiseName,
+            'activeTab' => $activeTab,
+            // Edit tab + follow-up service pickers need these lookups.
+            'castes' => Caste::where('status', 1)->get(),
+            'subjects' => Program::where('is_approved', 1)->select('id', 'name')->orderBy('name')->take(20)->get(),
+            'countries' => Country::where('is_active', 1)->get(),
+            'provinces' => $lead->country_id ? Province::where('country_id', $lead->country_id)->get() : collect(),
+            'sources' => Source::where('status', 1)->orderBy('name')->get(),
+            'progLabel' => EducationLevel::all(),
+            'preproLabel' => Fieldsofstudytype::all(),
+            'interestedOptions' => Intrested::where('is_deleted', '0')->get(),
+        ];
     }
     public function lead_quality(Request $request, $id)
     {
@@ -1118,8 +811,14 @@ class LeadsManageCotroller extends Controller
             return response()->json(["message" => "Payment not found"], 404);
         }
 
-        // Only proceed if there is a pending amount
-        $pending = $payment->panding ?? 0;
+        if ($payment->link_status === 'paid') {
+            return response()->json(["message" => "This payment is already marked paid"], 400);
+        }
+
+        // 'panding' is the split/partial amount still owed on a payment plan. Most
+        // links aren't a payment plan at all (panding is 0), so for a plain resend —
+        // e.g. retrying a failed/unsent link — fall back to the link's full amount.
+        $pending = $payment->panding ?: $payment->amount;
         if ($pending <= 0) {
             return response()->json(["message" => "No pending amount to send reminder for"], 400);
         }
@@ -1133,24 +832,46 @@ class LeadsManageCotroller extends Controller
         }
         $paymentMode = ucfirst(strtolower($paymentMode));
 
+        // DB changes commit first; the mail — which can legitimately fail — is sent
+        // after commit, in its own try/catch, so a mail failure only flips link_status
+        // to 'failed' instead of rolling back the token we already regenerated or
+        // returning a 500 that hides the fact the token change was already saved.
         try {
+            DB::beginTransaction();
             if ($paymentMode === 'Online') {
-                // Online payment: regenerate token and send payment link
                 $token = $this->generateToken();
                 $payment->token = $token;
                 $payment->expired_in = date('Y-m-d H:i:s', strtotime('+10 days'));
                 $payment->is_panding = 1;
                 $payment->save();
+            }
+            DB::commit();
+        } catch (\Exception $e) {
+            DB::rollBack();
+            \Log::error('Resend payment link save failed: ' . $e->getMessage());
+            return response()->json(["message" => "Failed to resend: " . $e->getMessage()], 500);
+        }
 
+        $linkFailed = false;
+
+        try {
+            if ($paymentMode === 'Online') {
                 $paymentData = [
                     'name' => $payment->name ?? '',
-                    'payment_link' => url('/pay-now/c?token=' . $token),
+                    'payment_link' => url('/pay-now/c?token=' . $payment->token),
                     'amount' => ($pending * 3 / 100) + $pending,
                 ];
                 Mail::mailer('bravo')
                     ->to($payment->email)
                     ->send(new \App\Mail\PaymentLinkEmail($paymentData));
-                
+
+                $payment->forceFill([
+                    'link_status'  => 'sent',
+                    'link_sent_at' => now(),
+                    'link_channel' => 'email',
+                    'link_error'   => null,
+                ])->save();
+
                 $message = 'Payment link resent successfully';
             } else {
                 // Offline payment (Cash/Cheque/Bank/COD): send reminder with pending details
@@ -1158,28 +879,65 @@ class LeadsManageCotroller extends Controller
                     'name' => $payment->name ?? '',
                     'email' => $payment->email ?? '',
                 ];
-                
-                $reminderData = [
-                    'name' => $studentData->name,
-                    'amount' => $payment->amount ?? 0,
-                    'pending_amount' => $pending,
-                    'payment_mode' => $paymentMode,
-                    'due_date' => $payment->due_date ?? null,
-                ];
-                
+
                 // Send generic reminder - you can customize this mail
                 Mail::to($studentData->email)->send(new \App\Mail\StudentPraposelMail($studentData));
-                
+
                 $message = 'Pending payment reminder sent successfully';
             }
-        } catch (\Exception $e) {
+        } catch (\Throwable $e) {
             \Log::error('Resend payment reminder failed: ' . $e->getMessage());
-            return response()->json(["message" => "Failed to send reminder: " . $e->getMessage()], 500);
+            if ($paymentMode === 'Online') {
+                $payment->forceFill([
+                    'link_status' => 'failed',
+                    'link_error'  => $e->getMessage(),
+                ])->save();
+                $linkFailed = true;
+            } else {
+                return response()->json(["message" => "Failed to send reminder: " . $e->getMessage()], 500);
+            }
         }
 
-        return response()->json(["message" => $message]);
+        return response()->json([
+            'message' => $linkFailed ? 'Link failed to send — the token was still regenerated.' : $message,
+            'link_failed' => $linkFailed,
+        ]);
     }
-    
+
+    /**
+     * Mark a payment link as paid directly from the Payments tab — for payments
+     * collected outside the online flow (e.g. cash handed over after a link bounced).
+     */
+    public function markPaymentLinkPaid(Request $request)
+    {
+        $request->validate(['payment_id' => 'required|integer']);
+
+        $payment = PaymentsLink::find($request->payment_id);
+        if (! $payment) {
+            return response()->json(['message' => 'Payment not found'], 404);
+        }
+        if ($payment->link_status === 'paid') {
+            return response()->json(['message' => 'Already marked paid']);
+        }
+
+        $payment->forceFill([
+            'link_status' => 'paid',
+            'payment_date' => now(),
+        ])->save();
+
+        Payment::create([
+            'payment_id' => $payment->id,
+            'fallowp_unique_id' => $payment->fallowp_unique_id,
+            'user_id' => $payment->user_id,
+            'customer_email' => $payment->email,
+            'amount' => $payment->amount,
+            'payment_status' => 'success',
+            'payment_method' => $payment->payment_mode,
+        ]);
+
+        return response()->json(['message' => 'Marked as paid']);
+    }
+
     /**
      * Update a follow-up record.
      * Expects followup_id, student_id, lead_status, next_calling_date, paymentMode, amount, discount, is_panding, panding, due_date, comment
@@ -1451,82 +1209,90 @@ class LeadsManageCotroller extends Controller
 
     public function add_user_follow_up(Request $request)
     {
+        $status = $request->input('lead_status');
+        $closed = in_array($status, [7, '7'], true);
+        $mode = $request->input('paymentMode');
+        $comment = $request->input('comment');
+        if (is_string($comment)) {
+            $request->merge(['comment' => preg_replace('/^\s+|\s+$/u', '', $comment) ?? trim($comment)]);
+        }
+
+        $rules = [
+            'student_id' => ['required', 'integer', 'exists:student_by_agent,id'],
+            'lead_status' => ['required', 'integer', 'exists:' . (new MasterLeadStatus)->getTable() . ',id'],
+            'next_calling_date' => [$closed || in_array($status, [5, '5'], true) ? 'nullable' : 'required', 'date'],
+            'comment' => [$closed ? 'required' : 'nullable', 'string'],
+        ];
+        if ($closed) {
+            $rules += [
+                'paymentType' => ['required', 'integer'],
+                'amount' => ['required', 'numeric', 'gt:0', 'max:2147483647', 'regex:/^\d+(?:\.0{1,2})?$/D'],
+                'discount' => ['nullable', 'numeric', 'min:0', 'max:2147483647', 'regex:/^\d+(?:\.0{1,2})?$/D'],
+                'panding' => ['nullable', 'numeric', 'min:0', 'max:2147483647', 'regex:/^\d+(?:\.0{1,2})?$/D'],
+                'due_date' => ['required_if:is_panding,1', 'nullable', 'date'],
+                'paymentMode' => ['required', 'in:Online,Cash,Cheque,Bank,COD'],
+                'paymentModeRemarks' => [in_array($mode, ['Cash', 'Cheque', 'COD'], true) ? 'required' : 'nullable', 'string'],
+                'bankName' => [$mode === 'Bank' ? 'required' : 'nullable', 'string'],
+                'accountNo' => [$mode === 'Bank' ? 'required' : 'nullable', 'string'],
+                'ifscCode' => [$mode === 'Bank' ? 'required' : 'nullable', 'string'],
+            ];
+        }
+
+        $validator = Validator::make($request->all(), $rules, [
+            'amount.regex' => 'Enter a whole-rupee amount.',
+            'discount.regex' => 'Enter a whole-rupee discount.',
+            'panding.regex' => 'Enter a whole-rupee pending amount.',
+        ], [
+            'paymentType' => 'service',
+            'paymentMode' => 'payment mode',
+            'paymentModeRemarks' => 'payment details',
+            'bankName' => 'bank name',
+            'accountNo' => 'account number',
+            'ifscCode' => 'IFSC code',
+            'panding' => 'pending amount',
+        ]);
+        if ($closed) {
+            $validator->after(function ($validator) use ($request) {
+                $errors = $validator->errors();
+                if (!$errors->has('paymentType')) {
+                    $service = MasterService::where('status', 1)->where('amount', '>', 0)->find($request->paymentType);
+                    if (!$service) {
+                        $errors->add('paymentType', 'Select an active payment service.');
+                    } elseif (!$errors->has('amount') && (int) $request->amount !== (int) $service->amount) {
+                        $errors->add('amount', 'The amount must match the selected service price.');
+                    }
+                }
+                if (!$errors->hasAny(['amount', 'discount', 'panding'])) {
+                    $discount = (int) $request->discount;
+                    $pending = (int) $request->panding;
+                    if ($discount >= (int) $request->amount) {
+                        $errors->add('discount', 'The discount must leave a positive payment amount.');
+                    } elseif ((int) $request->amount - $discount - $pending <= 0) {
+                        $errors->add('panding', 'The pending amount must leave a positive payment amount.');
+                    }
+                    if ($pending > 0 && blank($request->due_date) && !$errors->has('due_date')) {
+                        $errors->add('due_date', 'Enter a due date for the pending amount.');
+                    }
+                }
+            });
+        }
+        if ($validator->fails()) {
+            return response()->json(['message' => 'Check the highlighted fields.', 'errors' => $validator->errors()], 422);
+        }
+
+        $validated = $validator->validated();
+        $lead = StudentByAgent::findOrFail($validated['student_id']);
         $uniqueId = $this->uniqidgenrate();
-
-         // Validate sub_service when payment is involved
-       
-         $rules = [];
-        if ($request->has('paymentMode') && in_array($request->paymentMode, ['Cash', 'Cheque', 'Bank', 'Online'])) {
-            $rules['sub_service'] = 'required|array|min:1';
-        }
-
-        if (!empty($rules)) {
-            $validator = Validator::make($request->all(), $rules);
-            if ($validator->fails()) {
-                return response()->json(['message' => 'Validation failed', 'errors' => $validator->errors()], 422);
-            }
-        }
-
-        // ============== ONLINE PAYMENT ===================
-        if ($request->paymentMode == 'Online') {
-
-            $paymentType = $request->paymentType;
-            $paymentMode = $request->payment_mode;
-            $token       = $this->generateToken();
-
-            $studentdata = StudentByAgent::select('email', 'name')
-                ->where('id', $request->student_id)
-                ->first();
-
-            // Amount calculation
-            $discount = $request->discount ?? 0;
-            $pending  = $request->panding ?? 0;
-            $amount   = $request->amount - $discount - $pending;
-
-            $paymentLinkData = [
-                'token'                => $token,
-                'app_id'              => $request->student_id,
-                'user_id'              => $request->student_id,
-                'email'                => $studentdata->email,
-                'payment_type'         => $paymentType,
-                'sub_service'          => isset($request->sub_service) ? implode(',', $request->sub_service) : null,
-                'is_discount'          => $request->is_discount ?? 0,
-                'discount'             => $discount,
-                'payment_type_remarks' => "",
-                'payment_mode'         => $paymentMode,
-                'payment_mode_remarks' => "",
-                'amount'               => $amount,
-                'expired_in'           => date('Y-m-d H:i:s', strtotime('+ 10 days')),
-                'fallowp_unique_id'    => $uniqueId,
-                'due_date'             => $request->due_date ?? 0,
-                // 'is_panding'           => $request->is_panding ?? 0,
-                'is_panding'           => 0,
-
-                'panding'              => $pending,
-                'master_service'       => $paymentMode,
-            ];
-
-            PaymentsLink::create($paymentLinkData);
-
-            $paymentData = [
-                'name'         => $studentdata->name,
-                'payment_link' => url('/pay-now/c?token=' . $token),
-                'amount'       => ($amount * 3 / 100) + $amount,
-            ];
-
-            $attachmentPath = public_path('frontend/studentPraposel.pdf');
-            $attachmentName = 'studentPraposel.pdf';
-
-
-
-            // SEND EMAIL
-            Mail::mailer('bravo')
-                ->to($studentdata->email)
-                ->send(new PaymentLinkEmail($paymentData));
-        }
-
-        // ============== FOLLOW-UP TIME CALCULATION ===================
-        $lead = StudentByAgent::where('id', $request->student_id)->first();
+        $paymentMode = $closed ? $mode : null;
+        $serviceId = $closed ? (int) $request->paymentType : null;
+        $subServices = $closed
+            ? \App\Models\SubService::where('master_service_id', $serviceId)->pluck('id')->implode(',')
+            : null;
+        // The follow-up gross, discount and pending columns store whole rupees.
+        $gross = $closed ? (int) $validated['amount'] : null;
+        $discount = (int) ($validated['discount'] ?? 0);
+        $pending = (int) ($validated['panding'] ?? 0);
+        $amount = $closed ? $gross - $discount - $pending : null;
         $diff = $lead->created_at->diff(now());
 
         $parts = [];
@@ -1537,122 +1303,179 @@ class LeadsManageCotroller extends Controller
         $followupText = $parts ? implode(' ', $parts) : '0 minutes';
         $followupMinutes = now()->diffInMinutes($lead->created_at);
 
-        // Update lead follow-up data
-        StudentByAgent::where('id', $request->student_id)->update([
-            'next_calling_date'       => $request->next_calling_date,
-            'lead_status'             => $request->lead_status,
-            'intake'                  => $request->intake,
-            'intake_year'             => $request->intake_year,
-            'student_comment'         => $request->comment,
-            'follow_up_delay_minutes' => $followupMinutes,
-            'follow_up_delay_text'    => $followupText,
-            'updated_at'              => now(),
-        ]);
-
-        // ============== CASH / CHEQUE / BANK PAYMENT ===================
-        if (in_array($request->paymentMode, ['Cash', 'Cheque', 'Bank'])) {
-
-            $discount = $request->discount ?? 0;
-            $pending  = $request->panding ?? 0;
-            $amount   = $request->amount - $discount - $pending;
-
-          
-
-            $email = StudentByAgent::where('id', $request->student_id)->value('email');
-            $name  = StudentByAgent::where('id', $request->student_id)->value('name');
-
-            $payments = PaymentsLink::create([
-                'token'                => $this->generateToken(),
-                'user_id'              => $request->student_id,
-                'app_id'              => $request->student_id,
-                'email'                => $email,
-                'payment_type'         => $request->payment_type,
-                'sub_service'          => isset($request->sub_service) ? implode(',', $request->sub_service) : null,
-                'is_discount'          => $request->is_discount ?? 0,
-                'discount'             => $discount,
-                'payment_type_remarks' => "",
-                'payment_mode'         => $request->paymentMode,
-                'master_service'       => $request->paymentType,
-                'payment_mode_remarks' => "",
-                'amount'               => $amount,
-                'fallowp_unique_id'    => $this->uniqidgenrate(),
-                'due_date'             => $request->due_date,
-                // 'is_panding'           => $request->is_panding ?? 0,
-                'is_panding'           =>  0,
-
-                'panding'              => $pending,
-            ]);
-
-            // Convert to object for mail
-            $studentdata = (object)[
-                'name'  => $name,
-                'email' => $email,
-            ];
-
-            //$attachmentPath = public_path('frontend/studentPraposel.pdf');
-            //$attachmentName = 'studentPraposel.pdf';
-
-
-            Mail::to($studentdata->email)->send(new StudentPraposelMail($studentdata));
-
-                  // SEND EMAIL  
-                 //Mail::mailer('bravo')
-                //->to($studentdata->email)
-              //->send(new StudentPraposelMail($studentdata, $attachmentPath, $attachmentName));
-             // Create Payment
-
-            Payment::create([
-                'payment_id'        => $payments->id,
-                'payment_method'    => $request->paymentMode,
-                'currency'          => null,
-                'fallowp_unique_id' => $payments->fallowp_unique_id,
-                'customer_name'     => $name,
-                'user_id'           => $request->student_id,
-                'customer_email'    => $email,
-                'amount'            => $amount,
-                'payment_status'    => 'success',
-                'json_response'     => null,
-            ]);
-        }
-
-         //============== FOLLOW-UP SAVE ===================
-         $data = [
-            'student_id'          => $request->student_id,
-            'status'              => $request->lead_status,
-            'paymentType'         => $request->paymentType,
-            'paymentTypeRemarks'  => $request->paymentTypeRemarks,
-            'paymentMode'         => $request->paymentMode,
-            'paymentModeRemarks'  => $request->paymentModeRemarks,
-            'intake'              => $request->intake,
-            'intake_year'         => $request->intake_year,
-            'user_id'             => Auth::user()->id,
-            'comment'             => $request->comment,
-            'next_calling_date'   => $request->next_calling_date,
-            'amount'              => $request->amount,
-            'fallowp_unique_id'   => isset($payments) ? $payments->fallowp_unique_id : $uniqueId,
-            'bankName'            => $request->bankName,
-            'accountNo'           => $request->accountNo,
-            'ifscCode'            => $request->ifscCode,
-            'sub_service'         => isset($request->sub_service) ? implode(',', $request->sub_service) : null,
-            'is_discount'         => $request->is_discount ?? 0,
-            'discount'            => $request->discount ?? 0,
-            'created_at'          => now(),
-            'due_date'            => $request->due_date ?? 0,
-            // 'is_panding'          => $request->is_panding ?? 0,
-              'is_panding'          => 0,
-            'panding'             => $request->panding ?? 0,
-        ];
+        // Everything that must be atomic: the follow-up itself must never be lost just
+        // because a mail send fails afterwards, so all DB writes commit first and the
+        // mail (which can legitimately fail — SMTP down, bad address, etc.) is sent
+        // after commit, in its own try/catch, below.
+        $onlineMail = null;   // ['to' => ..., 'data' => [...]] — Online payment-link email to send after commit
+        $offlineMail = null;  // ['to' => ..., 'data' => (object)[...]] — Cash/Cheque/Bank receipt email to send after commit
+        $paymentsLink = null; // the PaymentsLink row created in this request, if any
 
         try {
             DB::beginTransaction();
+
+            // ============== ONLINE PAYMENT ===================
+            if ($paymentMode === 'Online') {
+                $token       = $this->generateToken();
+
+                $paymentsLink = PaymentsLink::create([
+                    'token'                => $token,
+                    'app_id'              => $request->student_id,
+                    'user_id'              => $request->student_id,
+                    'email'                => $lead->email,
+                    'payment_type'         => $serviceId,
+                    'sub_service'          => $subServices ?: null,
+                    'is_discount'          => (int) ($discount > 0),
+                    'discount'             => $discount,
+                    'payment_type_remarks' => "",
+                    'payment_mode'         => $paymentMode,
+                    'payment_mode_remarks' => $request->paymentModeRemarks ?? '',
+                    'amount'               => $amount,
+                    'expired_in'           => date('Y-m-d H:i:s', strtotime('+ 10 days')),
+                    'fallowp_unique_id'    => $uniqueId,
+                    'due_date'             => $request->due_date ?? 0,
+                    'is_panding'           => 0,
+                    'panding'              => $pending,
+                    'master_service'       => $serviceId,
+                ]);
+
+                $onlineMail = [
+                    'to' => $lead->email,
+                    'data' => [
+                        'name'         => $lead->name,
+                        'payment_link' => url('/pay-now/c?token=' . $token),
+                        'amount'       => ($amount * 3 / 100) + $amount,
+                    ],
+                ];
+            }
+
+            // Update lead follow-up data
+            StudentByAgent::where('id', $request->student_id)->update([
+                'next_calling_date'       => $request->next_calling_date,
+                'lead_status'             => $request->lead_status,
+                'intake'                  => $request->intake,
+                'intake_year'             => $request->intake_year,
+                'student_comment'         => $request->comment,
+                'follow_up_delay_minutes' => $followupMinutes,
+                'follow_up_delay_text'    => $followupText,
+                'updated_at'              => now(),
+            ]);
+
+            // ============== CASH / CHEQUE / BANK PAYMENT (collected already, not a link to deliver) ===================
+            if ($paymentMode !== null && $paymentMode !== 'Online') {
+                $paymentsLink = PaymentsLink::create([
+                    'token'                => $this->generateToken(),
+                    'user_id'              => $request->student_id,
+                    'app_id'              => $request->student_id,
+                    'email'                => $lead->email,
+                    'payment_type'         => $serviceId,
+                    'sub_service'          => $subServices ?: null,
+                    'is_discount'          => (int) ($discount > 0),
+                    'discount'             => $discount,
+                    'payment_type_remarks' => "",
+                    'payment_mode'         => $paymentMode,
+                    'master_service'       => $serviceId,
+                    'payment_mode_remarks' => $request->paymentModeRemarks ?? '',
+                    'amount'               => $amount,
+                    'fallowp_unique_id'    => $this->uniqidgenrate(),
+                    'due_date'             => $request->due_date,
+                    'is_panding'           => 0,
+                    'panding'              => $pending,
+                    'link_status'          => 'paid',
+                    'link_sent_at'          => now(),
+                ]);
+
+                Payment::create([
+                    'payment_id'        => $paymentsLink->id,
+                    'payment_method'    => $paymentMode,
+                    'currency'          => null,
+                    'fallowp_unique_id' => $paymentsLink->fallowp_unique_id,
+                    'customer_name'     => $lead->name,
+                    'user_id'           => $request->student_id,
+                    'customer_email'    => $lead->email,
+                    'amount'            => $amount,
+                    'payment_status'    => 'success',
+                    'json_response'     => null,
+                ]);
+
+                $offlineMail = ['to' => $lead->email, 'data' => (object) ['name' => $lead->name, 'email' => $lead->email]];
+            }
+
+            //============== FOLLOW-UP SAVE ===================
+            $data = [
+                'student_id'          => $request->student_id,
+                'status'              => $request->lead_status,
+                'paymentType'         => $serviceId,
+                'paymentTypeRemarks'  => $request->paymentTypeRemarks,
+                'paymentMode'         => $paymentMode,
+                'paymentModeRemarks'  => $closed ? $request->paymentModeRemarks : null,
+                'intake'              => $request->intake,
+                'intake_year'         => $request->intake_year,
+                'user_id'             => Auth::user()->id,
+                'comment'             => $request->comment,
+                'next_calling_date'   => $request->next_calling_date,
+                'amount'              => $gross,
+                'fallowp_unique_id'   => $paymentsLink?->fallowp_unique_id ?? $uniqueId,
+                'bankName'            => $request->bankName,
+                'accountNo'           => $request->accountNo,
+                'ifscCode'            => $request->ifscCode,
+                'sub_service'         => $subServices ?: null,
+                'is_discount'         => (int) ($discount > 0),
+                'discount'            => $discount,
+                'created_at'          => now(),
+                'due_date'            => $request->due_date ?? 0,
+                'is_panding'          => 0,
+                'panding'             => $pending,
+            ];
             DB::table('user_follow_up')->insert($data);
+
             DB::commit();
-            return response()->json(['message' => 'Data Submitted Successfully']);
         } catch (\Exception $e) {
             DB::rollBack();
             \Log::error('Follow up save error: ' . $e->getMessage(), ['request' => $request->all()]);
             return response()->json(['message' => 'Server error saving follow up'], 500);
         }
+
+        // Everything above is committed. A mail failure from here on must never look
+        // like the follow-up/payment failed to save — it only flips the link's status.
+        $linkFailed = false;
+
+        if ($onlineMail) {
+            try {
+                Mail::mailer('bravo')->to($onlineMail['to'])->send(new PaymentLinkEmail($onlineMail['data']));
+                $paymentsLink->forceFill([
+                    'link_status'  => 'sent',
+                    'link_sent_at' => now(),
+                    'link_channel' => 'email',
+                    'link_error'   => null,
+                ])->save();
+            } catch (\Throwable $e) {
+                \Log::error('Payment link email failed: ' . $e->getMessage(), ['payments_link_id' => $paymentsLink->id]);
+                $paymentsLink->forceFill([
+                    'link_status' => 'failed',
+                    'link_error'  => $e->getMessage(),
+                ])->save();
+                $linkFailed = true;
+            }
+        }
+
+        if ($offlineMail) {
+            try {
+                Mail::to($offlineMail['to'])->send(new StudentPraposelMail($offlineMail['data']));
+            } catch (\Throwable $e) {
+                // Payment is already recorded as paid above; a receipt-email failure
+                // doesn't change that, so link_status stays 'paid' — just log it.
+                \Log::error('Payment receipt email failed: ' . $e->getMessage(), ['payments_link_id' => $paymentsLink?->id]);
+            }
+        }
+
+        return response()->json([
+            'message' => $linkFailed
+                ? 'Follow-up saved. The payment link failed to send — resend it from the Payments tab.'
+                : 'Data Submitted Successfully',
+            'link_failed' => $linkFailed,
+            'payment_link' => ($paymentsLink && $paymentMode === 'Online') ? url('/pay-now/c?token=' . $paymentsLink->token) : null,
+        ]);
     }
 
 
@@ -2441,6 +2264,23 @@ class LeadsManageCotroller extends Controller
     }
 
 
+    private function applicationStatuses(array $data): array
+    {
+        $statuses = [];
+        foreach ((array) ($data['program_ids'] ?? []) as $program) {
+            if (!is_int($program) && !is_string($program)) {
+                continue;
+            }
+            $status = $data[$program . '_application_status'] ?? null;
+            if (in_array($status, ['accepted', 'rejected', 'in_progress'], true)) {
+                $statuses[$program] = $status;
+            }
+        }
+        ksort($statuses);
+
+        return $statuses;
+    }
+
     public function store_lead_360(Request $request)
     {
 
@@ -2619,13 +2459,29 @@ class LeadsManageCotroller extends Controller
 
 
         elseif ($request->tab3) {
+            $actor = $request->user();
+            abort_unless($actor->can('application_status.create'), 403);
+            $inWorkspace = $actor->can('student.view')
+                && app(StudentController::class)->workspaceAllQuery(new Request(), true)[0]
+                    ->where('student.user_id', $user_id)->exists();
+            $inReady = !$inWorkspace && $actor->can('oel_360.view')
+                && \App\Support\Oel360ReadyQuery::forUser($actor)->where('student.user_id', $user_id)->exists();
+            abort_unless($id && ($inWorkspace || $inReady), 404);
+            $request->validate(['program_ids' => 'required|array', 'program_ids.*' => 'integer']);
 
             $status = DB::table('tbl_three_sixtee')
                 ->where('sba_id', $id)
                 ->first();
 
+            $previous = json_decode($status->application ?? '{}', true) ?: [];
+            $statuses = static fn ($data) => array_filter($data,
+                static fn ($key) => str_ends_with($key, '_application_status'), ARRAY_FILTER_USE_KEY);
+            $notice = $statuses($previous) == $statuses($request->all()) ? [] : [
+                'notification_application_version' => (string) \Illuminate\Support\Str::uuid(),
+                'notification_application_at' => now(),
+            ];
             if ($status == NULL) {
-                DB::table('tbl_three_sixtee')->insert([
+                DB::table('tbl_three_sixtee')->insert($notice + [
                     'sba_id' => $id,
                     'user_id' => $user_id,
                     'application' => json_encode($request->all()),
@@ -2636,7 +2492,7 @@ class LeadsManageCotroller extends Controller
             } else {
                 DB::table('tbl_three_sixtee')
                     ->Where('sba_id', $id)
-                    ->update([
+                    ->update($notice + [
                         'sba_id' => $id,
                         'user_id' => $user_id,
                         'application' => json_encode($request->all()),
@@ -3221,133 +3077,92 @@ class LeadsManageCotroller extends Controller
             'file' => 'required|mimes:xlsx,xls,csv',
         ]);
         $file = $request->file('file');
-        Excel::import(new LeadsExcelSheetImport, $file);
+        try {
+            Excel::import(new LeadsExcelSheetImport, $file);
+        } catch (\PhpOffice\PhpSpreadsheet\Reader\Exception $exception) {
+            report($exception);
+
+            return back()->withErrors(['file' => 'Could not read this spreadsheet. Check the file and try again.']);
+        }
         return redirect()->back()->with('success', 'Excel file imported successfully!');
     }
 
 
+    /**
+     * Dashboard tile drill-down. Uses StudentByAgent::scopeVisibleTo() — the same scope
+     * leadDashboardStats() and filterLeads() use — so each tile's number always equals
+     * the row count returned here (previously this method had its own, buggier role
+     * branching: unrouped orWhere()s that leaked rows across statuses, and a trailing
+     * ->orWhere('user_id', $user_id) applied unconditionally to every key, including
+     * Administrator's).
+     */
     public function fetch_leads(Request $request)
     {
         $user = Auth::user();
-        $user_type = $user->admin_type;
-        $user_id = $user->id;
-        $leads = StudentByAgent::query();
-        if ($request->key == 'total-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads;
-            } else if ($user_type == 'agent') {
-                $leads = $leads->where("added_by_agent_id", $user_id)->orWhere('assigned_to', $user_id);
-            } else if ($user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id);
-            }
-            $leads_name = 'Total Leads';
+
+        $statusByKey = [
+            'total-cold-leads' => 4,
+            'total-hot-leads' => 3,
+            'total-future-leads' => 6,
+            'total-new-leads' => 1,
+            'total-not-useful-leads' => 5,
+            'total-warms-leads' => 2,
+            'total-closed-leads' => 7,
+        ];
+        $nameByKey = [
+            'total-leads' => 'Total Leads',
+            'total-cold-leads' => 'Total Cold Leads',
+            'total-hot-leads' => 'Total Hot Leads',
+            'total-future-leads' => 'Total Future Leads',
+            'total-new-leads' => 'Total New Leads',
+            'total-not-useful-leads' => 'Total Not Useful Leads',
+            'total-warms-leads' => 'Total Warms Lead',
+            'total-closed-leads' => 'Total Closed Lead',
+            'total-allocated-leads' => 'Total Allocated Leads',
+            'total-non-allocated-leads' => 'Total Non-Allocated Leads',
+        ];
+
+        $key = $request->key;
+        $leads = StudentByAgent::visibleTo($user);
+
+        if (isset($statusByKey[$key])) {
+            $leads->where('lead_status', $statusByKey[$key]);
+        } elseif ($key === 'total-allocated-leads') {
+            $leads->whereNotNull('assigned_to');
+        } elseif ($key === 'total-non-allocated-leads') {
+            $leads->whereNull('added_by_agent_id');
         }
-        if ($request->key == 'total-cold-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads->where('lead_status', 4);
-            } else if ($user_type == 'agent') {
-                $leads = $leads->where("added_by_agent_id", $user_id)->orWhere('assigned_to', $user_id)->where('lead_status', 4);
-            } else if ($user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id)->where('lead_status', 4);
-            }
-            $leads_name = 'Total Cold Leads';
-        }
-        if ($request->key == 'total-hot-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads->where('lead_status', 3);
-            } else if ($user_type == 'agent') {
-                $leads = $leads->where("added_by_agent_id", $user_id)->orWhere('assigned_to', $user_id)->where('lead_status', 3);
-            } else if ($user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id)->where('lead_status', 3);
-            }
-            $leads_name = 'Total Hot Leads';
-        }
-        if ($request->key == 'total-future-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads->where('lead_status', 6);
-            } else if ($user_type == 'agent') {
-                $leads = $leads->where("added_by_agent_id", $user_id)->orWhere('assigned_to', $user_id)->where('lead_status', 6);
-            } else if ($user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id)->where('lead_status', 6);
-            }
-            $leads_name = 'Total Future Leads';
-        }
-        if ($request->key == 'total-new-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads->where('lead_status', 1);
-            } else if ($user_type == 'agent') {
-                $leads = $leads->where("added_by_agent_id", $user_id)->orWhere('assigned_to', $user_id)->where('lead_status', 1);
-            } else if ($user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id)->where('lead_status', 1);
-            }
-            $leads_name = 'Total New Leads';
-        }
-        if ($request->key == 'total-not-useful-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads->where('lead_status', 5);
-            } else if ($user_type == 'agent') {
-                $leads = $leads->where("added_by_agent_id", $user_id)->orWhere('assigned_to', $user_id)->where('lead_status', 5);
-            } else if ($user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id)->where('lead_status', 5);
-            }
-            $leads_name = 'Total Not Useful Leads';
-        }
-        if ($request->key == 'total-warms-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads->where('lead_status', 2);
-            } else if ($user_type == 'agent') {
-                $leads = $leads->where("added_by_agent_id", $user_id)->orWhere('assigned_to', $user_id)->where('lead_status', 2);
-            } else if ($user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id)->where('lead_status', 2);
-            }
-            $leads_name = 'Total Warms Lead';
-        }
-        if ($request->key == 'total-closed-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads->where('lead_status', 7);
-            } else if ($user_type == 'agent') {
-                $leads = $leads->where("added_by_agent_id", $user_id)->orWhere('assigned_to', $user_id)->where('lead_status', 7);
-            } else if ($user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id)->where('lead_status', 7);
-            }
-            $leads_name = 'Total Closed Lead';
-        }
-        if ($request->key == 'total-allocated-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads->whereNotNull("assigned_to");
-            } else if ($user_type == 'agent' || $user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id)->whereNotNull('assigned_to');
-            }
-            $leads_name = 'Total Allocated Leads';
-        }
-        if ($request->key == 'total-non-allocated-leads') {
-            if ($user_type == 'Administrator') {
-                $leads = $leads->whereNull("assigned_to");
-            } else if ($user_type == 'agent' || $user_type == 'sub_agent') {
-                $leads = $leads->where("assigned_to", $user_id)->whereNull('assigned_to');
-            }
-            $leads_name = 'Total Non-Allocated Leads';
-        }
-        $leads_data = $leads->orwhere('user_id', $user_id)->paginate(12);
+        // 'total-leads' (and any unrecognized key): no extra filter beyond visibility.
+
         $leads_data = [
-            'leads' => $leads_data,
-            'leads_name' => $leads_name,
+            'leads' => $leads->paginate(12),
+            'leads_name' => $nameByKey[$key] ?? 'Leads',
         ];
         return view('admin.leads.leads-data', compact('leads_data'));
     }
 
 
+    private function eligibleLeadAssignees(User $user)
+    {
+        $assignees = User::query()->where('is_active', 1);
+
+        if ($user->hasRole('Administrator')) {
+            return $assignees->where('admin_type', 'agent')->where('is_approve', 1);
+        }
+
+        if ($user->hasRole('agent')) {
+            return $assignees->where('admin_type', 'sub_agent')
+                ->where('added_by', $user->id)
+                ->where('status', 1);
+        }
+
+        return $assignees->whereRaw('1 = 0');
+    }
+
     public function relocated_frenchise(Request $request)
     {
-        $agent = User::query();
-        $user = Auth::user();
-        if ($user->hasRole('Administrator')) {
-            $agent->where('admin_type', 'agent')->where('is_active', 1)->where('is_approve', 1);
-        } elseif ($user->hasRole('agent')) {
-            $agent->where('added_by', $user->id)->where('admin_type', 'sub_agent')->where('is_active', 1)->where('status', 1);
-        }
-        $agentData = $agent->get();
-        return response()->json($agentData);
+        return response()->json($this->eligibleLeadAssignees($request->user())
+            ->orderBy('name')->get(['id', 'name', 'email']));
     }
 
     public function allocate_franchise(Request $request)
@@ -3362,7 +3177,7 @@ class LeadsManageCotroller extends Controller
             $user = User::where('id', $request->agentId)->select('id', 'added_by')->first();
             //dd($user);
             if ($users->hasRole('Administrator')) {
-                StudentByAgent::whereIn('id', $request->leadIds)->update([
+                StudentByAgent::whereIn('id', $request->leadIds)->update(StudentByAgent::assignmentNotificationStamp() + [
                     'added_by_agent_id' => $request->agentId,
                     'assigned_to' => $request->agentId,
                 ]);
@@ -3378,7 +3193,7 @@ class LeadsManageCotroller extends Controller
 
                 $data = ['status' => true, 'message' => "Admin  Assigned  to Franchise Successfully ! " . $count . " leads has been assigned to $franchise_user->name"];
             } else if ($users->hasRole('agent')) {
-                StudentByAgent::whereIn('id', $request->leadIds)->update([
+                StudentByAgent::whereIn('id', $request->leadIds)->update(StudentByAgent::assignmentNotificationStamp() + [
                     'assigned_to' => $request->agentId,
                 ]);
                 $franchise_user = User::find($request->agentId);
@@ -3400,9 +3215,53 @@ class LeadsManageCotroller extends Controller
         } else {
             $data = ['status' => false, 'message' => "Please Select leads"];
         }
-        return response()->json($data);
-    }
 
+        $validator = Validator::make($request->all(), [
+            'agentId' => ['required', 'integer', 'min:1'],
+            'leadIds' => ['required', 'array', 'min:1'],
+            'leadIds.*' => ['required', 'integer', 'min:1', 'distinct'],
+        ]);
+        if ($validator->fails()) {
+            return response()->json(['status' => false, 'message' => $validator->errors()->first()], 422);
+        }
+
+        $data = $validator->validated();
+
+        return DB::transaction(function () use ($user, $isAdmin, $data) {
+            $assignee = $this->eligibleLeadAssignees($user)->lockForUpdate()->find($data['agentId']);
+            if (!$assignee) {
+                return response()->json(['status' => false, 'message' => 'That assignee is not eligible.'], 422);
+            }
+
+            $leads = StudentByAgent::visibleTo($user)->whereKey($data['leadIds']);
+            $authorizedIds = (clone $leads)->orderBy('id')->lockForUpdate()->pluck('id');
+            $count = count($data['leadIds']);
+            if ($authorizedIds->count() !== $count) {
+                return response()->json(['status' => false, 'message' => 'One or more selected leads are unavailable for assignment.'], 403);
+            }
+
+            $changes = ['assigned_to' => $assignee->id];
+            if ($isAdmin) {
+                $changes['added_by_agent_id'] = $assignee->id;
+            }
+            (clone $leads)->where(function ($query) use ($assignee) {
+                $query->whereNull('assigned_to')->orWhere('assigned_to', '!=', $assignee->id);
+            })->update($changes + StudentByAgent::assignmentNotificationStamp());
+            if ($isAdmin) {
+                (clone $leads)->where('assigned_to', $assignee->id)
+                    ->where(function ($query) use ($assignee) {
+                        $query->whereNull('added_by_agent_id')->orWhere('added_by_agent_id', '!=', $assignee->id);
+                    })->update(['added_by_agent_id' => $assignee->id]);
+            }
+
+            $label = $count === 1 ? 'lead' : 'leads';
+
+            return response()->json([
+                'status' => true,
+                'message' => "Assigned {$count} {$label} to {$assignee->name}.",
+            ]);
+        }, 3);
+    }
 
     public function create_student_profile_old(Request $request, $id)
     {
@@ -3636,23 +3495,9 @@ class LeadsManageCotroller extends Controller
     }
 
 
-    public function show_lead($id)
+    public function show_lead(Request $request, $id)
     {
-
-
-        $user = auth()->user();
-        $castes = Caste::where("status", 1)->get();
-        $subjects = Program::where('is_approved', 1)
-            ->select('id', 'name')
-            ->get();
-        $countries = Country::where('is_active', 1)->get();
-        $lead_status = MasterLeadStatus::where("status", 1)->orderBy('name', 'ASC')->get();
-        $source = Source::where("status", 1)->orderBy('name', 'ASC')->get();
-        $progLabel = EducationLevel::All();
-        $preproLabel = Fieldsofstudytype::All();
-        $interested = Intrested::WHERE('is_deleted', '0')->get();
-        $studentData = StudentByAgent::with('caste_data', 'state', 'assigned_to_user', 'added_by_user', 'country', 'lead_status_data', 'source', 'subject')->where('id', $id)->first();
-        return view('admin.leads.show_lead', compact('studentData', 'preproLabel', 'castes', 'interested', 'subjects', 'countries', 'lead_status', 'source', 'progLabel'));
+        return $this->leadDetail($request, $id, 'details');
     }
 
 
@@ -3758,7 +3603,9 @@ class LeadsManageCotroller extends Controller
             ]
         );
 
-
+        if ($request->ajax() || $request->wantsJson()) {
+            return response()->json(['status' => true, 'message' => 'Lead quality saved', 'total_status' => $sum, 'quality_type' => $quality]);
+        }
 
         return back()->with('success', 'Lead quality saved successfully.');
     }
