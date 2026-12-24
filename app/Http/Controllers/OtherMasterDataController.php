@@ -106,14 +106,26 @@ class OtherMasterDataController extends Controller
     // source
     public function source(Request $request)
     {
-        $source=Source::when($request->name, function ($query) use ($request) {
+        $query = Source::query();
+        if ($request->filled('name')) {
             $query->where('name', 'like', '%'.$request->name.'%');
-        })
-        ->when($request->status, function ($query) use ($request) {
+        }
+        $counts = (clone $query)->selectRaw('status, COUNT(*) as total')
+            ->groupBy('status')->pluck('total', 'status');
+        if ($request->filled('status')) {
             $query->where('status', $request->status);
-        })
-        ->paginate(12);
-        return view('admin.othermaster.source.index',compact('source'));
+        }
+        $size = (int) $request->query('per_page', 25);
+        $source = $query->orderBy('id')->paginate(in_array($size, [25, 50, 100], true) ? $size : 25);
+        return view('admin.othermaster.source.index', compact('source', 'counts'));
+    }
+
+    private function sourceData(Request $request)
+    {
+        return $request->validate([
+            'name' => ['required', 'string', 'max:233'],
+            'status' => ['required', 'in:0,1'],
+        ]);
     }
 
     public function source_create()
@@ -122,45 +134,38 @@ class OtherMasterDataController extends Controller
     }
     public function source_store(Request $request)
     {
-        $request->validate([
-            'name' => 'required|max:233',
-            'status'=>'required'
-        ]);
-        $input = $request->except('_token');
+        $input = $this->sourceData($request);
         $input['created_by'] = auth()->user()->id;
         $input['updated_by'] = auth()->user()->id;
         Source::create($input);
         return redirect()->route('source')
-            ->with('success', 'Source created successfully.');
+            ->with('success', 'Specialization created successfully.');
     }
     public function source_edit($id)
     {
-        $source = Source::find($id);
+        $source = Source::findOrFail($id);
         return view('admin.othermaster.source.edit', compact('source'));
     }
 
     public function source_update(Request $request, $id)
     {
-        $request->validate([
-            'name' => 'required',
-            'status'=>'required'
-        ]);
-        $source = Source::find($id);
-        $source->name = $request->name;
-        $source->status = $request->status;
-        $source->save();
+        $source = Source::findOrFail($id);
+        if ($request->expectsJson() && $request->boolean('_status_only')) {
+            $source->update($request->validate(['status' => 'required|in:0,1']));
+            return response()->json(['status' => $source->status]);
+        }
+        $source->update($this->sourceData($request));
         return redirect()->route('source')
-            ->with('success', 'Source updated successfully');
+            ->with('success', 'Specialization updated successfully');
     }
 
-    public function source_delete(Request $request)
+    public function source_delete($id)
     {
-        $source = Source::find($request->id);
+        $source = Source::findOrFail($id);
         $source->delete();
         return redirect()->route('source')
-            ->with('success', 'Source deleted successfully');
+            ->with('success', 'Specialization deleted successfully');
     }
-
 
     // lead quality
 

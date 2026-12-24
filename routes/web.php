@@ -515,9 +515,9 @@ Route::get('check-eligibility', [FrontendController::class, 'check_eligibility']
             Route::get('source-filter', [OtherMasterDataController::class, 'source'])->name('source-filter');
             Route::get('create-source', [OtherMasterDataController::class, 'source_create'])->name('create-source');
             Route::get('edit-source/{id?}', [OtherMasterDataController::class, 'source_edit'])->name('edit-source');
-            Route::get('delete-source/{id?}', [OtherMasterDataController::class, 'source_delete'])->name('delete-source');
-            Route::post('update-source/{id?}', [OtherMasterDataController::class, 'source_update'])->name('update-source');
-            Route::post('store-source', [OtherMasterDataController::class, 'source_store'])->name('store-source');
+            Route::delete('delete-source/{id}', [OtherMasterDataController::class, 'source_delete'])->middleware('can:source.delete')->name('delete-source');
+            Route::post('update-source/{id?}', [OtherMasterDataController::class, 'source_update'])->middleware('can:source.update')->name('update-source');
+            Route::post('store-source', [OtherMasterDataController::class, 'source_store'])->middleware('can:source.create')->name('store-source');
          
             //// expected salary
 
